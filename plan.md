@@ -29,6 +29,7 @@ type HttpAnnotation struct {
 func init() {
 	// forces internal registry to create an internal search map for DbAnnotations
 	// that will optimize annotate.TypesWith[DbAnnotation]() search later
+	// TODO: will be added in next version
 	annotate.IndexTypesWith[DbAnnotation]()
 }
 

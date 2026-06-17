@@ -68,6 +68,9 @@ func addTypeAnnotations[T any](r *Registry, annotations ...any) {
 
 	coll := r.typeAnnotations[targetType]
 	for _, annotation := range annotations {
+		if annotation == nil {
+			panic("nil annotation cannot be applied")
+		}
 		aType := reflect.TypeOf(annotation)
 		cfg := r.getAnnotationConfig(annotation, aType)
 		if cfg.Ignore {
