@@ -10,11 +10,11 @@ import (
 )
 
 // we don't expect too many annotations on a single target, so we can use a simple slice here
-type annotationsCollection []any
+type annotationsCollection []Annotation
 
 // pointer receiver, modifies the slice in place
 func (c *annotationsCollection) add(
-	a any,
+	a Annotation,
 	aType reflect.Type,
 	isRepeatable bool,
 ) annotationsCollection {
@@ -29,6 +29,9 @@ func (c *annotationsCollection) add(
 	return *c
 }
 
+// Registry stores the annotations applied to types (and, in future, fields) and the memoized
+// per-annotation-type configs. It is safe for concurrent use. Create one with NewRegistry, or use the
+// global registry via the G-suffixed package functions.
 type Registry struct {
 	mu sync.RWMutex
 	// annotation type -> config
@@ -47,20 +50,17 @@ func NewRegistry() *Registry {
 	}
 }
 
-func (r *Registry) getAnnotationConfig(a any, aType reflect.Type) AnnotationConfig {
+func (r *Registry) getAnnotationConfig(a Annotation, aType reflect.Type) AnnotationConfig {
 	if cfg, ok := r.annotationConfigs[aType]; ok {
 		return cfg
 	}
-	if configurable, ok := a.(ConfigurableAnnotation); ok {
-		cfg := configurable.AnnotationConfig()
-		r.annotationConfigs[aType] = cfg
-		return cfg
-	}
-	return AnnotationConfig{}
+	cfg := a.AnnotationConfig()
+	r.annotationConfigs[aType] = cfg
+	return cfg
 }
 
 // entry point call
-func addTypeAnnotations[T any](r *Registry, annotations ...any) {
+func addTypeAnnotations[T any](r *Registry, annotations ...Annotation) {
 	targetType := reflect.TypeFor[T]()
 
 	r.mu.Lock()
@@ -87,19 +87,19 @@ func addTypeAnnotations[T any](r *Registry, annotations ...any) {
 }
 
 // entry point call
-func getAllTypeAnnotations[T any](r *Registry) []any {
+func getAllTypeAnnotations[T any](r *Registry) []Annotation {
 	targetType := reflect.TypeFor[T]()
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return getAllReflectTypeAnnotations(r, targetType)
 }
 
-func getAllReflectTypeAnnotations(r *Registry, targetType reflect.Type) []any {
+func getAllReflectTypeAnnotations(r *Registry, targetType reflect.Type) []Annotation {
 	return slices.Clone(r.typeAnnotations[targetType])
 }
 
 // entry point call
-func getSpecificTypeAnnotations[T any, A any](r *Registry) []A {
+func getSpecificTypeAnnotations[T any, A Annotation](r *Registry) []A {
 	targetType := reflect.TypeFor[T]()
 	aType := reflect.TypeFor[A]()
 	r.mu.RLock()
@@ -107,7 +107,7 @@ func getSpecificTypeAnnotations[T any, A any](r *Registry) []A {
 	return getSpecificReflectTypeAnnotations[A](r, targetType, aType)
 }
 
-func getSpecificReflectTypeAnnotations[A any](r *Registry, targetType reflect.Type, aType reflect.Type) []A {
+func getSpecificReflectTypeAnnotations[A Annotation](r *Registry, targetType reflect.Type, aType reflect.Type) []A {
 	coll := r.typeAnnotations[targetType]
 	var result []A
 	for _, annotation := range coll {
@@ -125,7 +125,7 @@ func getSpecificReflectTypeAnnotations[A any](r *Registry, targetType reflect.Ty
 }
 
 // entry point call
-func findTypeAnnotationsByAnnotationType[A any](r *Registry) (result map[reflect.Type][]A) {
+func findTypeAnnotationsByAnnotationType[A Annotation](r *Registry) (result map[reflect.Type][]A) {
 	aType := reflect.TypeFor[A]()
 
 	r.mu.RLock()

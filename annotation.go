@@ -6,9 +6,12 @@ import (
 	"cardinalby/go-annotate/internal/reflectx"
 )
 
+// AnnotationTarget is a bit mask identifying the kind(s) of target an annotation may be applied to
+// (see AnnotationConfig.RestrictToTargets).
 type AnnotationTarget byte
 
 const (
+	// AnnotationTargetAny is the zero value, imposing no target-kind restriction.
 	AnnotationTargetAny AnnotationTarget = 0
 	// AnnotationTargetType identifies a type (e.g. a struct or interface) as an annotation target.
 	AnnotationTargetType AnnotationTarget = 1 << iota
@@ -16,6 +19,7 @@ const (
 	AnnotationTargetField
 )
 
+// AnnotationConfig defines the configuration for an annotation behavior.
 type AnnotationConfig struct {
 	// Repeatable allows multiple instances of the annotation to be applied to the same target (type or field)
 	Repeatable bool
@@ -31,8 +35,9 @@ type AnnotationConfig struct {
 	RestrictToTargets AnnotationTarget
 
 	// RestrictToTypes restricts the annotation to be applied only to certain types or field types.
-	// The check will pass if target's type is the same as one of the specified types or implements one of
-	// the specified interfaces.
+	// The checked type is the target type itself for a type annotation, and the field's type for a
+	// field annotation. The check passes if that type is the same as one of the specified types or
+	// implements one of the specified interfaces.
 	// The lib will panic if the annotation is applied to an unsupported type.
 	// Empty value means no restrictions (annotation can be applied to any type)
 	RestrictToTypes []reflect.Type
@@ -54,9 +59,17 @@ func (p AnnotationConfig) isTargetTypeAllowed(targetType reflect.Type) bool {
 	return false
 }
 
-// ConfigurableAnnotation can be implemented by annotation type to customize its behavior
-type ConfigurableAnnotation interface {
+// Annotation is an interface that should be implemented by all annotations
+type Annotation interface {
 	// AnnotationConfig will be called and memoized first time the annotation is applied,
 	// should not return different values for different instances of the same annotation type
 	AnnotationConfig() AnnotationConfig
+}
+
+// DefaultAnnotation can be embedded into a user annotation struct to provide a default implementation
+// of the Annotation interface
+type DefaultAnnotation struct{}
+
+func (DefaultAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{}
 }

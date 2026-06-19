@@ -43,15 +43,17 @@ func (User) EntityName() string  { return "user" }
 func (Order) EntityName() string { return "order" }
 
 // =====================================================================================
-// Plain annotations (no ConfigurableAnnotation -> default config:
+// Plain annotations (embed DefaultAnnotation -> default config:
 // non-repeatable, any target, any type)
 // =====================================================================================
 
 type DbAnnotation struct {
+	DefaultAnnotation
 	Table string
 }
 
 type HttpAnnotation struct {
+	DefaultAnnotation
 	Path string
 }
 
@@ -61,12 +63,14 @@ type HttpAnnotation struct {
 // =====================================================================================
 
 type Validator interface {
+	Annotation
 	Validate(value any) error
 }
 
 // StrValidatorAnnotation implements Validator with a VALUE receiver, so both the value
 // and a pointer to it satisfy Validator.
 type StrValidatorAnnotation struct {
+	DefaultAnnotation
 	MaxLength int
 }
 
@@ -74,6 +78,7 @@ func (StrValidatorAnnotation) Validate(any) error { return nil }
 
 // IntValidatorAnnotation also implements Validator with a value receiver.
 type IntValidatorAnnotation struct {
+	DefaultAnnotation
 	Max int
 }
 
@@ -82,6 +87,7 @@ func (IntValidatorAnnotation) Validate(any) error { return nil }
 // PtrValidatorAnnotation implements Validator with a POINTER receiver, so only
 // *PtrValidatorAnnotation satisfies Validator (the bare value does not).
 type PtrValidatorAnnotation struct {
+	DefaultAnnotation
 	Min int
 }
 

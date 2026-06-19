@@ -19,10 +19,12 @@ const (
 )
 
 type DbAnnotation struct {
+    annotate.DefaultAnnotation // provides the default AnnotationConfig() so it satisfies annotate.Annotation
     DbTable string
 }
 
 type HttpAnnotation struct {
+    annotate.DefaultAnnotation
     ResourceType ResourceType
 }
 
@@ -46,24 +48,24 @@ type Order struct {
 }
 
 func init() {
-    annotate.Type[User](
+    // global-registry variants carry a G suffix and take no registry arg
+    annotate.TypeG[User](
 		DbAnnotation{DbTable: "users"},
 		HttpAnnotation{ResourceType: ResourceTypeUser}, 
     )
-    annotate.Type[Order](
+    annotate.TypeG[Order](
         DbAnnotation{DbTable: "orders"},
         HttpAnnotation{ResourceType: ResourceTypeOrder},
     )
 }
 
 func main() {
-    m := getAnyModel()
-	// returns empty annotation if not found
-	var a []DbAnnotation = annotate.GetForType[DbAnnotation](m)
-	var h []HttpAnnotation = annotate.GetForType[HttpAnnotation](m)
+	// the target type is a type parameter, not a value; returns nil if none found
+	var a []DbAnnotation = annotate.GetForTypeG[User, DbAnnotation]()
+	var h []HttpAnnotation = annotate.GetForTypeG[User, HttpAnnotation]()
 	
 	// build a catalog
-	var dbCatalog map[reflect.Type][]DbAnnotation = annotate.FindTypesWith[DbAnnotation]()
+	var dbCatalog map[reflect.Type][]DbAnnotation = annotate.FindTypesWithG[DbAnnotation]()
 }
 ```
 
@@ -71,14 +73,19 @@ func main() {
 
 ```go
 type DbFieldAnnotation struct {
+    annotate.DefaultAnnotation
     DbColumn string
 }
 
+// A field annotation may be requested via an interface it implements. The interface must
+// embed annotate.Annotation so that implementers satisfy the registry's contract.
 type ValidationAnnotation interface {
+    annotate.Annotation
     Validate(value any) error
 }
 
 type StrValidatorAnnotation struct {
+    annotate.DefaultAnnotation
     MaxLength int
 }
 
@@ -88,6 +95,7 @@ func (a StrValidatorAnnotation) Validate(value any) error {
 }
 
 type IntValidatorAnnotation struct {
+    annotate.DefaultAnnotation
     Max int
 }
 
@@ -103,26 +111,23 @@ type User struct {
 }
 
 func init() {
-    // I want to find a compact way to point to a field of a struct in a type-safe way (not using string name)
-    // so that IDE can highlight it and refactor it if needed. I can imagine the following syntax:
-    annotate.StructFields(func (u *User) map[annotate.Field]any {
-        return map[any][]any { 
-			// can use field pointer to identify the field
-			// can pass array or single annotation
-            &u.Id: []any{
-				DbFieldAnnotation{DbColumn: "id"}, 
+    // a way to point to a field of a struct in a type-safe way
+    // so that the IDE can highlight/refactor it, plus optional name- or index-based ways.
+    // StructFieldsG is the planned global variant; StructFields(registry, ...) already exists.
+	annotate.StructFieldsG(func(p structs.FieldsProbe[User]) annotate.FieldAnnotationsOf[User] {
+        return annotate.FieldAnnotationsOf[User]{
+			p.Name("Id"): {
+				DbFieldAnnotation{DbColumn: "id"},
 				StrValidatorAnnotation{MaxLength: 36},
             },
-			// single annotation
-            &u.Name: DbFieldAnnotation{DbColumn: "name"},
-			// alternative way, not safe for refactoring but more compact
-			"Age": DbFieldAnnotation{DbColumn: "age"}
+            p.Ptr(&p.V.Name): {DbFieldAnnotation{DbColumn: "name"}},
+            p.Index(2):       {DbFieldAnnotation{DbColumn: "age"}},
         }
     })
 }
 
 func main() {
-    
+
 }
 
 ```
