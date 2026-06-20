@@ -6,17 +6,17 @@ import (
 	"cardinalby/go-annotate/internal/reflectx"
 )
 
-// AnnotationTarget is a bit mask identifying the kind(s) of target an annotation may be applied to
+// TargetKind is a bit mask identifying the kind(s) of target an annotation may be applied to
 // (see AnnotationConfig.RestrictToTargets).
-type AnnotationTarget byte
+type TargetKind byte
 
 const (
-	// AnnotationTargetAny is the zero value, imposing no target-kind restriction.
-	AnnotationTargetAny AnnotationTarget = 0
-	// AnnotationTargetType identifies a type (e.g. a struct or interface) as an annotation target.
-	AnnotationTargetType AnnotationTarget = 1 << iota
-	// AnnotationTargetField identifies a struct field as an annotation target.
-	AnnotationTargetField
+	// TargetKindAny is the zero value, imposing no target-kind restriction.
+	TargetKindAny TargetKind = 0
+	// TargetKindType identifies a type (e.g. a struct or interface) as an annotation target.
+	TargetKindType TargetKind = 1 << iota
+	// TargetKindField identifies a struct field as an annotation target.
+	TargetKindField
 )
 
 // AnnotationConfig defines the configuration for an annotation behavior.
@@ -32,7 +32,7 @@ type AnnotationConfig struct {
 	// RestrictToTargets is a bit mask that restricts the annotation to be applied only to certain target kinds
 	// (type or field). The lib will panic if the annotation is applied to an unsupported target.
 	// Empty value means no restrictions (annotation can be applied to any target kind)
-	RestrictToTargets AnnotationTarget
+	RestrictToTargets TargetKind
 
 	// RestrictToTypes restricts the annotation to be applied only to certain types or field types.
 	// The checked type is the target type itself for a type annotation, and the field's type for a
@@ -43,7 +43,19 @@ type AnnotationConfig struct {
 	RestrictToTypes []reflect.Type
 }
 
-func (p AnnotationConfig) isTargetAllowed(target AnnotationTarget) bool {
+// String returns the lower-case name of a single target kind ("type" or "field").
+func (k TargetKind) String() string {
+	switch k {
+	case TargetKindType:
+		return "type"
+	case TargetKindField:
+		return "field"
+	default:
+		return "target"
+	}
+}
+
+func (p AnnotationConfig) isTargetAllowed(target TargetKind) bool {
 	return p.RestrictToTargets == 0 || (p.RestrictToTargets&target) != 0
 }
 

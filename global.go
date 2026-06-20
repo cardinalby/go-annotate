@@ -1,3 +1,3 @@
 package annotate
 
-var globalRegistry = NewRegistry()
+var globalRegistry = newRegistry()

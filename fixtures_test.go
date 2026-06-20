@@ -3,9 +3,8 @@ package annotate
 import (
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
-
-	"github.com/stretchr/testify/require"
 )
 
 // =====================================================================================
@@ -119,14 +118,14 @@ func (IgnoredAnnotation) AnnotationConfig() AnnotationConfig {
 type FieldOnlyAnnotation struct{}
 
 func (FieldOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTargets: AnnotationTargetField}
+	return AnnotationConfig{RestrictToTargets: TargetKindField}
 }
 
 // TypeOnlyAnnotation may only target types (positive RestrictToTargets case).
 type TypeOnlyAnnotation struct{}
 
 func (TypeOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTargets: AnnotationTargetType}
+	return AnnotationConfig{RestrictToTargets: TargetKindType}
 }
 
 // UserOnlyAnnotation is restricted to the concrete struct type User.
@@ -154,6 +153,14 @@ func (MixedRestrictAnnotation) AnnotationConfig() AnnotationConfig {
 	}}
 }
 
+// StringFieldAnnotation is restricted to string-typed targets, used to exercise RestrictToTypes
+// against a field's type.
+type StringFieldAnnotation struct{}
+
+func (StringFieldAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{RestrictToTypes: []reflect.Type{reflect.TypeFor[string]()}}
+}
+
 // configCallCount counts AnnotationConfig() invocations to verify memoization.
 var configCallCount int
 
@@ -177,8 +184,39 @@ func requirePanicsContaining(t *testing.T, substr string, fn func()) {
 	t.Helper()
 	defer func() {
 		r := recover()
-		require.NotNilf(t, r, "expected panic containing %q, got none", substr)
-		require.Containsf(t, fmt.Sprint(r), substr, "panic message mismatch")
+		if r == nil {
+			t.Fatalf("expected panic containing %q, got none", substr)
+		}
+		if msg := fmt.Sprint(r); !strings.Contains(msg, substr) {
+			t.Fatalf("panic message %q does not contain %q", msg, substr)
+		}
 	}()
 	fn()
+}
+
+// requireNotPanics asserts fn does not panic.
+func requireNotPanics(t *testing.T, fn func()) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("unexpected panic: %v", r)
+		}
+	}()
+	fn()
+}
+
+// requireLen asserts coll has length n.
+func requireLen[T any](t *testing.T, coll []T, n int) {
+	t.Helper()
+	if len(coll) != n {
+		t.Fatalf("expected length %d, got %d (%v)", n, len(coll), coll)
+	}
+}
+
+// requireEqual asserts got == want.
+func requireEqual[T comparable](t *testing.T, want, got T) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("expected %v, got %v", want, got)
+	}
 }
