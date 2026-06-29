@@ -1,24 +1,26 @@
 package annotate
 
 import (
-	"errors"
 	"reflect"
+	"strings"
 
 	"github.com/cardinalby/go-fieldsx"
 )
 
-// Field returns a handle to the struct field referenced by ref, used to annotate it or read
-// its annotations. Normally you would use StructFields instead.
-// Returns an error if ref is nil.
+type FieldHandle interface {
+	TargetHandle
+	Add(annotation ...fieldAnnotationInterface)
+}
+
+// Field returns a handle to the struct field referenced by ref, used to read
+// its annotations (you can also add annotations, but normally you would use FieldsOf instead)
 //
-//	ref, _ := fieldsx.ByNameFor[User]("Name")
-//	h, _ := annotate.Field(ref)
-//	h.Add(MaxLenAnnotation{Max: 36})
-func Field(ref fieldsx.Ref) (TargetHandle, error) {
-	if ref == nil {
-		return nil, errors.New("annotate: nil field ref")
-	}
-	return fieldHandle{ref: ref}, nil
+//	 refs, _ := fieldsx.Refs(userReflectType)
+//	 for ref := range refs {
+//			annotations := Get[MyAnnotation](annotate.Field(ref))
+//	 }
+func Field(ref fieldsx.Ref) FieldHandle {
+	return fieldHandle{ref: ref}
 }
 
 type fieldHandle struct {
@@ -26,22 +28,35 @@ type fieldHandle struct {
 }
 
 func (h fieldHandle) target() target {
+	field := h.ref.Field()
 	return target{
-		key:          h.ref.Key(),
-		kind:         TargetKindField,
-		restrictType: h.ref.Field().Type,
-		desc:         "field " + h.ref.String(),
+		key:   h.ref.Key(),
+		field: &field,
+		desc:  h.desc(),
 	}
 }
 
-func (h fieldHandle) Add(annotations ...Annotation) {
-	globalRegistry.add(h.target(), annotations...)
+// desc renders the target as the dotted field path, e.g. `field models.Outer.In.B` for a nested
+// field, walking the Ref chain so every step's name is shown rather than the index path.
+func (h fieldHandle) desc() string {
+	var sb strings.Builder
+	sb.WriteString("field ")
+	sb.WriteString(h.ref.StructType().String())
+	for _, step := range h.ref.Unnest() {
+		sb.WriteByte('.')
+		sb.WriteString(step.Field().Name)
+	}
+	return sb.String()
 }
 
-func (h fieldHandle) GetAll() []Annotation {
+func (h fieldHandle) Add(annotations ...fieldAnnotationInterface) {
+	globalRegistry.add(h.target(), sliceOfAny(annotations))
+}
+
+func (h fieldHandle) GetAll() []any {
 	return globalRegistry.getAll(h.ref.Key())
 }
 
-func (h fieldHandle) GetByReflectType(aType reflect.Type) []Annotation {
+func (h fieldHandle) GetByReflectType(aType reflect.Type) []any {
 	return globalRegistry.getByType(h.ref.Key(), aType)
 }

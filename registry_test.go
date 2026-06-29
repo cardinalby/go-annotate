@@ -10,15 +10,15 @@ import (
 // the public handles use, but against a fresh registry for per-test isolation.
 // ---------------------------------------------------------------------------
 
-func addType[T any](r *registry, anns ...Annotation) {
-	r.add(typeHandle{t: reflect.TypeFor[T]()}.target(), anns...)
+func addType[T any](r *registry, anns ...any) {
+	r.add(typeHandle{t: reflect.TypeFor[T]()}.target(), anns)
 }
 
-func allOfType[T any](r *registry) []Annotation {
+func allOfType[T any](r *registry) []any {
 	return r.getAll(reflect.TypeFor[T]())
 }
 
-func ofType[T any, A Annotation](r *registry) []A {
+func ofType[T any, A any](r *registry) []A {
 	coll := r.getByType(reflect.TypeFor[T](), reflect.TypeFor[A]())
 	res := make([]A, len(coll))
 	for i, a := range coll {
@@ -198,25 +198,6 @@ func TestIgnore_NotStored(t *testing.T) {
 	requireLen(t, all, 1)
 	requireEqual(t, DbAnnotation{Table: "users"}, all[0].(DbAnnotation))
 	requireLen(t, ofType[User, IgnoredAnnotation](r), 0)
-}
-
-// ---------------------------------------------------------------------------
-// RestrictToTargets
-// ---------------------------------------------------------------------------
-
-func TestRestrictToTargets_FieldOnlyRejectedOnType(t *testing.T) {
-	r := newRegistry()
-	requirePanicsContaining(t, "cannot be applied to types", func() {
-		addType[User](r, FieldOnlyAnnotation{})
-	})
-}
-
-func TestRestrictToTargets_TypeOnlyAllowedOnType(t *testing.T) {
-	r := newRegistry()
-	requireNotPanics(t, func() {
-		addType[User](r, TypeOnlyAnnotation{})
-	})
-	requireLen(t, ofType[User, TypeOnlyAnnotation](r), 1)
 }
 
 // ---------------------------------------------------------------------------

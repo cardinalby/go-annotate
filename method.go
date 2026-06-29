@@ -7,6 +7,11 @@ import (
 	"cardinalby/go-annotate/internal/reflectx"
 )
 
+type MethodHandle interface {
+	TargetHandle
+	Add(annotations ...methodAnnotationInterface)
+}
+
 // Method returns a handle to the method given by the method-expression methodExpr, used to
 // annotate it (it can also read annotations, but you would use ReflectMethod instead.
 // methodExpr may target a concrete type (User.Save, (*User).Delete) or an interface (SomeInterface.Read).
@@ -14,7 +19,7 @@ import (
 // method value)
 //
 //	annotate.Method(User.Save).Add(TxAnnotation{})
-func Method(methodExpr any) TargetHandle {
+func Method(methodExpr any) MethodHandle {
 	recv, m, err := reflectx.MethodFromExpr(methodExpr)
 	if err != nil {
 		panic("annotate: " + err.Error())
@@ -32,7 +37,7 @@ func Method(methodExpr any) TargetHandle {
 //		h, _ := annotate.ReflectMethod(it, it.Method(i).Name)
 //		anns := annotate.GetAll(h)
 //	}
-func ReflectMethod(recv reflect.Type, name string) (TargetHandle, error) {
+func ReflectMethod(recv reflect.Type, name string) (MethodHandle, error) {
 	canonical := reflectx.CanonicalRecv(recv, name)
 	m, ok := canonical.MethodByName(name)
 	if !ok {
@@ -54,22 +59,20 @@ type methodHandle struct {
 
 func (h methodHandle) target() target {
 	return target{
-		key:          methodKey{recv: h.recv, name: h.method.Name},
-		kind:         TargetKindMethod,
-		restrictType: h.recv,
-		method:       &h.method,
-		desc:         "method " + h.recv.String() + "." + h.method.Name,
+		key:    methodKey{recv: h.recv, name: h.method.Name},
+		method: &h.method,
+		desc:   "method " + h.recv.String() + "." + h.method.Name,
 	}
 }
 
-func (h methodHandle) Add(annotations ...Annotation) {
-	globalRegistry.add(h.target(), annotations...)
+func (h methodHandle) Add(annotations ...methodAnnotationInterface) {
+	globalRegistry.add(h.target(), sliceOfAny(annotations))
 }
 
-func (h methodHandle) GetAll() []Annotation {
+func (h methodHandle) GetAll() []any {
 	return globalRegistry.getAll(h.target().key)
 }
 
-func (h methodHandle) GetByReflectType(aType reflect.Type) []Annotation {
+func (h methodHandle) GetByReflectType(aType reflect.Type) []any {
 	return globalRegistry.getByType(h.target().key, aType)
 }

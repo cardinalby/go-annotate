@@ -47,12 +47,12 @@ func (Order) EntityName() string { return "order" }
 // =====================================================================================
 
 type DbAnnotation struct {
-	DefaultAnnotation
+	Annotation
 	Table string
 }
 
 type HttpAnnotation struct {
-	DefaultAnnotation
+	Annotation
 	Path string
 }
 
@@ -62,14 +62,13 @@ type HttpAnnotation struct {
 // =====================================================================================
 
 type Validator interface {
-	Annotation
 	Validate(value any) error
 }
 
 // StrValidatorAnnotation implements Validator with a VALUE receiver, so both the value
 // and a pointer to it satisfy Validator.
 type StrValidatorAnnotation struct {
-	DefaultAnnotation
+	Annotation
 	MaxLength int
 }
 
@@ -77,7 +76,7 @@ func (StrValidatorAnnotation) Validate(any) error { return nil }
 
 // IntValidatorAnnotation also implements Validator with a value receiver.
 type IntValidatorAnnotation struct {
-	DefaultAnnotation
+	Annotation
 	Max int
 }
 
@@ -86,7 +85,7 @@ func (IntValidatorAnnotation) Validate(any) error { return nil }
 // PtrValidatorAnnotation implements Validator with a POINTER receiver, so only
 // *PtrValidatorAnnotation satisfies Validator (the bare value does not).
 type PtrValidatorAnnotation struct {
-	DefaultAnnotation
+	Annotation
 	Min int
 }
 
@@ -98,6 +97,7 @@ func (*PtrValidatorAnnotation) Validate(any) error { return nil }
 
 // RoleAnnotation is repeatable: many instances may be applied to one target.
 type RoleAnnotation struct {
+	Annotation
 	Role string
 }
 
@@ -107,6 +107,7 @@ func (RoleAnnotation) AnnotationConfig() AnnotationConfig {
 
 // IgnoredAnnotation is dropped at registration time and never stored.
 type IgnoredAnnotation struct {
+	Annotation
 	Note string
 }
 
@@ -114,62 +115,65 @@ func (IgnoredAnnotation) AnnotationConfig() AnnotationConfig {
 	return AnnotationConfig{Ignore: true}
 }
 
-// FieldOnlyAnnotation may only target fields, so applying it to a type must panic.
-type FieldOnlyAnnotation struct{}
+// FieldOnlyAnnotation may only target fields (compile-time enforced via the FieldAnnotation marker).
+type FieldOnlyAnnotation struct{ FieldAnnotation }
 
-func (FieldOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTargets: TargetKindField}
-}
+// TypeOnlyAnnotation may only target types.
+type TypeOnlyAnnotation struct{ TypeAnnotation }
 
-// TypeOnlyAnnotation may only target types (positive RestrictToTargets case).
-type TypeOnlyAnnotation struct{}
-
-func (TypeOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTargets: TargetKindType}
-}
-
-// UserOnlyAnnotation is restricted to the concrete struct type User.
-type UserOnlyAnnotation struct{}
+// UserOnlyAnnotation is restricted to the concrete struct type User via ValidateType.
+type UserOnlyAnnotation struct{ Annotation }
 
 func (UserOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTypes: []reflect.Type{reflect.TypeFor[User]()}}
-}
-
-// EntityOnlyAnnotation is restricted to the Entity interface (implementers only).
-type EntityOnlyAnnotation struct{}
-
-func (EntityOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTypes: []reflect.Type{reflect.TypeFor[Entity]()}}
-}
-
-// MixedRestrictAnnotation mixes a concrete struct type (Product) and an interface
-// type (Entity) in RestrictToTypes: allowed for Product OR any Entity implementer.
-type MixedRestrictAnnotation struct{}
-
-func (MixedRestrictAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTypes: []reflect.Type{
-		reflect.TypeFor[Product](),
-		reflect.TypeFor[Entity](),
+	return AnnotationConfig{ValidateType: func(t reflect.Type) error {
+		if t != reflect.TypeFor[User]() {
+			return fmt.Errorf("type %s is not User", t)
+		}
+		return nil
 	}}
 }
 
-// StringFieldAnnotation is restricted to string-typed targets, used to exercise RestrictToTypes
-// against a field's type.
-type StringFieldAnnotation struct{}
+// EntityOnlyAnnotation is restricted to Entity implementers via ValidateType.
+type EntityOnlyAnnotation struct{ Annotation }
+
+func (EntityOnlyAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{ValidateType: func(t reflect.Type) error {
+		if !t.Implements(reflect.TypeFor[Entity]()) {
+			return fmt.Errorf("type %s does not implement Entity", t)
+		}
+		return nil
+	}}
+}
+
+// MixedRestrictAnnotation allows Product OR any Entity implementer via ValidateType.
+type MixedRestrictAnnotation struct{ Annotation }
+
+func (MixedRestrictAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{ValidateType: func(t reflect.Type) error {
+		if t == reflect.TypeFor[Product]() || t.Implements(reflect.TypeFor[Entity]()) {
+			return nil
+		}
+		return fmt.Errorf("type %s is not Product and does not implement Entity", t)
+	}}
+}
+
+// StringFieldAnnotation is restricted to string-typed fields via ValidateField.
+type StringFieldAnnotation struct{ Annotation }
 
 func (StringFieldAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTypes: []reflect.Type{reflect.TypeFor[string]()}}
+	return AnnotationConfig{ValidateField: func(f reflect.StructField) error {
+		if f.Type != reflect.TypeFor[string]() {
+			return fmt.Errorf("field type %s is not string", f.Type)
+		}
+		return nil
+	}}
 }
 
-// MethodOnlyAnnotation may only target methods, so applying it elsewhere must panic.
-type MethodOnlyAnnotation struct{}
-
-func (MethodOnlyAnnotation) AnnotationConfig() AnnotationConfig {
-	return AnnotationConfig{RestrictToTargets: TargetKindMethod}
-}
+// MethodOnlyAnnotation may only target methods.
+type MethodOnlyAnnotation struct{ MethodAnnotation }
 
 // NoArgsAnnotation rejects methods that take parameters (beyond the receiver) via ValidateMethod.
-type NoArgsAnnotation struct{}
+type NoArgsAnnotation struct{ MethodAnnotation }
 
 func (NoArgsAnnotation) AnnotationConfig() AnnotationConfig {
 	return AnnotationConfig{
@@ -211,6 +215,7 @@ var configCallCount int
 
 // CountingAnnotation records how many times its config was computed.
 type CountingAnnotation struct {
+	Annotation
 	Tag string
 }
 

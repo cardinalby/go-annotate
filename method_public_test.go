@@ -56,13 +56,6 @@ func TestPublic_MethodSecondAddPanics(t *testing.T) {
 	})
 }
 
-func TestPublic_MethodOnlyAnnotationRejectedElsewhere(t *testing.T) {
-	type MethodOnlyTarget struct{ X int }
-	requirePanicsContaining(t, "cannot be applied to types", func() {
-		Type[MethodOnlyTarget]().Add(MethodOnlyAnnotation{})
-	})
-}
-
 func TestPublic_MethodValidateMethodAccepts(t *testing.T) {
 	// Load takes no arguments, so NoArgsAnnotation accepts it.
 	requireNotPanics(t, func() {
@@ -168,8 +161,4 @@ func TestPublic_ReflectMethodReaderLoop(t *testing.T) {
 func TestPublic_GetOnUnannotatedMethodIsEmpty(t *testing.T) {
 	// Service.Save is annotated, but its annotations are DbAnnotation/MethodOnly, not Http.
 	requireLen(t, Get[HttpAnnotation](Method(Service.Save)), 0)
-}
-
-func TestTargetKind_StringMethod(t *testing.T) {
-	requireEqual(t, "method", TargetKindMethod.String())
 }

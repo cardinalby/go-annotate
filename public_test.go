@@ -91,7 +91,7 @@ func TestPublic_StructFieldsByPtr(t *testing.T) {
 		Name string
 		Age  int
 	}
-	sf := StructFields[ByPtrStruct]()
+	sf := FieldsOf[ByPtrStruct]()
 	// The probe pointer must resolve against the same accessor instance (pointer receiver).
 	sf.Ptr(&sf.P.Name, DbAnnotation{Table: "name_col"})
 
@@ -99,26 +99,23 @@ func TestPublic_StructFieldsByPtr(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ByNameFor: %v", err)
 	}
-	h, err := Field(ref)
-	if err != nil {
-		t.Fatalf("Field: %v", err)
-	}
+	h := Field(ref)
 	got := Get[DbAnnotation](h)
 	requireLen(t, got, 1)
 	requireEqual(t, "name_col", got[0].Table)
 
 	// A different field of the same struct stays empty.
 	ageRef, _ := fieldsx.ByNameFor[ByPtrStruct]("Age")
-	ageH, _ := Field(ageRef)
+	ageH := Field(ageRef)
 	requireLen(t, GetAll(ageH), 0)
 }
 
 func TestPublic_StructFieldsByName(t *testing.T) {
 	type ByNameStruct struct{ Title string }
-	StructFields[ByNameStruct]().Name("Title", DbAnnotation{Table: "title_col"})
+	FieldsOf[ByNameStruct]().Name("Title", DbAnnotation{Table: "title_col"})
 
 	ref, _ := fieldsx.ByNameFor[ByNameStruct]("Title")
-	h, _ := Field(ref)
+	h := Field(ref)
 	got := Get[DbAnnotation](h)
 	requireLen(t, got, 1)
 	requireEqual(t, "title_col", got[0].Table)
@@ -129,38 +126,13 @@ func TestPublic_StructFieldsByIndex(t *testing.T) {
 		First  string
 		Second string
 	}
-	StructFields[ByIndexStruct]().Index(1, DbAnnotation{Table: "second_col"})
+	FieldsOf[ByIndexStruct]().Index(1, DbAnnotation{Table: "second_col"})
 
 	ref, _ := fieldsx.ByIndexFor[ByIndexStruct](1)
-	h, _ := Field(ref)
+	h := Field(ref)
 	got := Get[DbAnnotation](h)
 	requireLen(t, got, 1)
 	requireEqual(t, "second_col", got[0].Table)
-}
-
-func TestPublic_FieldRejectsTypeOnlyAnnotation(t *testing.T) {
-	type FieldRestrict struct{ X int }
-	requirePanicsContaining(t, "cannot be applied to fields", func() {
-		StructFields[FieldRestrict]().Name("X", TypeOnlyAnnotation{})
-	})
-}
-
-func TestPublic_OwnRefs(t *testing.T) {
-	type OwnRefsStruct struct {
-		A string
-		B int
-	}
-	refs, err := StructFields[OwnRefsStruct]().OwnRefs()
-	if err != nil {
-		t.Fatalf("OwnRefs: %v", err)
-	}
-	requireLen(t, refs, 2)
-}
-
-func TestPublic_FieldNilRefErrors(t *testing.T) {
-	if _, err := Field(nil); err == nil {
-		t.Fatal("expected error for nil ref")
-	}
 }
 
 // fieldHandleByName builds a handle for the named field of StructT, failing the test on error.
@@ -170,16 +142,12 @@ func fieldHandleByName[StructT any](t *testing.T, name string) TargetHandle {
 	if err != nil {
 		t.Fatalf("ByNameFor(%q): %v", name, err)
 	}
-	h, err := Field(ref)
-	if err != nil {
-		t.Fatalf("Field: %v", err)
-	}
-	return h
+	return Field(ref)
 }
 
 func TestPublic_FieldRepeatable(t *testing.T) {
 	type RepeatableField struct{ Role string }
-	StructFields[RepeatableField]().Name("Role",
+	FieldsOf[RepeatableField]().Name("Role",
 		RoleAnnotation{Role: "admin"},
 		RoleAnnotation{Role: "auditor"},
 	)
@@ -192,7 +160,7 @@ func TestPublic_FieldRepeatable(t *testing.T) {
 
 func TestPublic_FieldByInterfaceReturnsAllMatching(t *testing.T) {
 	type IfaceField struct{ Value string }
-	StructFields[IfaceField]().Name("Value",
+	FieldsOf[IfaceField]().Name("Value",
 		StrValidatorAnnotation{MaxLength: 3},
 		DbAnnotation{Table: "ignored_for_iface"}, // not a Validator
 		IntValidatorAnnotation{Max: 9},
@@ -204,15 +172,15 @@ func TestPublic_FieldByInterfaceReturnsAllMatching(t *testing.T) {
 
 func TestPublic_FieldSecondAddPanics(t *testing.T) {
 	type DoubleField struct{ Name string }
-	StructFields[DoubleField]().Name("Name", DbAnnotation{Table: "a"})
+	FieldsOf[DoubleField]().Name("Name", DbAnnotation{Table: "a"})
 	requirePanicsContaining(t, "already added to field", func() {
-		StructFields[DoubleField]().Name("Name", HttpAnnotation{Path: "/b"})
+		FieldsOf[DoubleField]().Name("Name", HttpAnnotation{Path: "/b"})
 	})
 }
 
 func TestPublic_FieldIgnoredNotStored(t *testing.T) {
 	type IgnoredField struct{ Name string }
-	StructFields[IgnoredField]().Name("Name",
+	FieldsOf[IgnoredField]().Name("Name",
 		IgnoredAnnotation{Note: "x"},
 		DbAnnotation{Table: "kept"},
 	)
@@ -229,13 +197,13 @@ func TestPublic_FieldRestrictToFieldType(t *testing.T) {
 	}
 	// allowed: the field's type is string
 	requireNotPanics(t, func() {
-		StructFields[RestrictField]().Name("Name", StringFieldAnnotation{})
+		FieldsOf[RestrictField]().Name("Name", StringFieldAnnotation{})
 	})
 	requireLen(t, Get[StringFieldAnnotation](fieldHandleByName[RestrictField](t, "Name")), 1)
 
 	// rejected: the field's type is int, not string
 	requirePanicsContaining(t, "cannot be applied to field", func() {
-		StructFields[RestrictField]().Name("Age", StringFieldAnnotation{})
+		FieldsOf[RestrictField]().Name("Age", StringFieldAnnotation{})
 	})
 }
 
@@ -249,27 +217,21 @@ func TestPublic_StructFieldsIndexesNested(t *testing.T) {
 		In indexesInner
 	}
 	// In (index 1) -> B (index 1)
-	StructFields[indexesOuter]().Indexes([]int{1, 1}, DbAnnotation{Table: "nested_col"})
+	FieldsOf[indexesOuter]().Indexes([]int{1, 1}, DbAnnotation{Table: "nested_col"})
 
 	ref, err := fieldsx.ByIndexFor[indexesOuter](1, 1)
 	if err != nil {
 		t.Fatalf("ByIndexFor: %v", err)
 	}
-	h, _ := Field(ref)
+	h := Field(ref)
 	got := Get[DbAnnotation](h)
 	requireLen(t, got, 1)
 	requireEqual(t, "nested_col", got[0].Table)
 }
 
-func TestPublic_OwnRefsNonStructErrors(t *testing.T) {
-	if _, err := StructFields[int]().OwnRefs(); err == nil {
-		t.Fatal("expected error for non-struct type")
-	}
-}
-
 func TestPublic_StructFieldsPtrUnknownPointerPanics(t *testing.T) {
 	type PtrPanic struct{ Name string }
-	sf := StructFields[PtrPanic]()
+	sf := FieldsOf[PtrPanic]()
 	var foreign int
 	requirePanicsContaining(t, "not found", func() {
 		sf.Ptr(&foreign, DbAnnotation{Table: "x"})
@@ -279,13 +241,6 @@ func TestPublic_StructFieldsPtrUnknownPointerPanics(t *testing.T) {
 func TestPublic_StructFieldsNameUnknownPanics(t *testing.T) {
 	type NamePanic struct{ X int }
 	requirePanicsContaining(t, "not found", func() {
-		StructFields[NamePanic]().Name("Nope", DbAnnotation{Table: "x"})
+		FieldsOf[NamePanic]().Name("Nope", DbAnnotation{Table: "x"})
 	})
-}
-
-func TestTargetKind_String(t *testing.T) {
-	requireEqual(t, "type", TargetKindType.String())
-	requireEqual(t, "field", TargetKindField.String())
-	requireEqual(t, "target", TargetKindAny.String())
-	requireEqual(t, "target", TargetKind(99).String())
 }
