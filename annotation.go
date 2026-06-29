@@ -17,6 +17,8 @@ const (
 	TargetKindType TargetKind = 1 << iota
 	// TargetKindField identifies a struct field as an annotation target.
 	TargetKindField
+	// TargetKindMethod identifies a method as an annotation target.
+	TargetKindMethod
 )
 
 // AnnotationConfig defines the configuration for an annotation behavior.
@@ -41,6 +43,11 @@ type AnnotationConfig struct {
 	// The lib will panic if the annotation is applied to an unsupported type.
 	// Empty value means no restrictions (annotation can be applied to any type)
 	RestrictToTypes []reflect.Type
+
+	// ValidateMethod, if set, is checked only when the annotation is applied to a method; a non-nil
+	// error makes Add panic. Inspect m.Type for the signature; its first parameter is the receiver
+	// for a concrete method and absent for an interface method (whose m.Func is also invalid).
+	ValidateMethod func(reflect.Method) error
 }
 
 // String returns the lower-case name of a single target kind ("type" or "field").
@@ -50,6 +57,8 @@ func (k TargetKind) String() string {
 		return "type"
 	case TargetKindField:
 		return "field"
+	case TargetKindMethod:
+		return "method"
 	default:
 		return "target"
 	}

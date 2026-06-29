@@ -161,6 +161,51 @@ func (StringFieldAnnotation) AnnotationConfig() AnnotationConfig {
 	return AnnotationConfig{RestrictToTypes: []reflect.Type{reflect.TypeFor[string]()}}
 }
 
+// MethodOnlyAnnotation may only target methods, so applying it elsewhere must panic.
+type MethodOnlyAnnotation struct{}
+
+func (MethodOnlyAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{RestrictToTargets: TargetKindMethod}
+}
+
+// NoArgsAnnotation rejects methods that take parameters (beyond the receiver) via ValidateMethod.
+type NoArgsAnnotation struct{}
+
+func (NoArgsAnnotation) AnnotationConfig() AnnotationConfig {
+	return AnnotationConfig{
+		ValidateMethod: func(m reflect.Method) error {
+			if m.Func.Type().NumIn() != 1 { // receiver only
+				return fmt.Errorf("method %s must take no arguments", m.Name)
+			}
+			return nil
+		},
+	}
+}
+
+// =====================================================================================
+// Method targets (package-level so they can declare methods)
+// =====================================================================================
+
+type Service struct{ Name string }
+
+func (Service) Save() string         { return "saved" }  // value receiver
+func (Service) Load() string         { return "loaded" } // value receiver
+func (Service) Ping() string         { return "pong" }   // value receiver
+func (*Service) Reset() string       { return "reset" }  // pointer receiver, no args
+func (*Service) Delete(id int) error { return nil }      // pointer receiver, takes an arg
+
+// Repository is an interface whose methods are annotated directly (interface method targets).
+type Repository interface {
+	Find(id int) error
+	List() []string
+}
+
+// ListService is a concrete type sharing the method name "List" with Repository, to show that an
+// interface method and a concrete method of the same name are separate targets.
+type ListService struct{}
+
+func (ListService) List() []string { return nil }
+
 // configCallCount counts AnnotationConfig() invocations to verify memoization.
 var configCallCount int
 

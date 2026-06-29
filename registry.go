@@ -18,8 +18,11 @@ type target struct {
 	// kind is the target kind, matched against AnnotationConfig.RestrictToTargets.
 	kind TargetKind
 	// restrictType is the type checked against AnnotationConfig.RestrictToTypes:
-	// the target type itself for a type target, the field's type for a field target.
+	// the target type itself for a type target, the field's type for a field target,
+	// the receiver type for a method target.
 	restrictType reflect.Type
+	// method is set for method targets and passed to AnnotationConfig.ValidateMethod.
+	method *reflect.Method
 	// desc is a human-readable target description used in panic messages, e.g. `type User`.
 	desc string
 }
@@ -94,6 +97,11 @@ func (r *registry) add(t target, annotations ...Annotation) {
 		}
 		if !cfg.isTargetTypeAllowed(t.restrictType) {
 			panic(fmt.Sprintf("annotation %s cannot be applied to %s", aType, t.desc))
+		}
+		if t.method != nil && cfg.ValidateMethod != nil {
+			if err := cfg.ValidateMethod(*t.method); err != nil {
+				panic(fmt.Sprintf("annotation %s rejected %s: %v", aType, t.desc, err))
+			}
 		}
 		coll.add(annotation, aType, cfg.Repeatable)
 	}
