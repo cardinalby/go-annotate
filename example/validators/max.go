@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"cardinalby/go-annotate"
+	"github.com/cardinalby/go-annotate"
 )
 
 type MaxValidator struct {
@@ -19,7 +19,7 @@ func Max(max int) MaxValidator {
 func (v MaxValidator) Validate(value any) (err error) {
 	rValue := reflect.ValueOf(value)
 	defer func() {
-		// should not happen due to ValidateField config
+		// should not happen due to the OnAddToField check
 		if r := recover(); r != nil {
 			err = fmt.Errorf("invalid value type: %v", r)
 		}
@@ -36,15 +36,16 @@ func (v MaxValidator) Introspect() (name string, params map[string]any) {
 	}
 }
 
-func (v MaxValidator) AnnotationConfig() annotate.AnnotationConfig {
-	return annotate.AnnotationConfig{
-		ValidateField: func(field reflect.StructField) error {
-			switch field.Type.Kind() {
-			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-				return nil
-			default:
-				return fmt.Errorf("MaxValidator can only be applied to int types, got %s", field.Type.Kind())
-			}
-		},
+// OnAddToField is called by annotate for each Max(...) applied to a field. It sees the value of
+// this instance, so it can check it against the field type.
+func (v MaxValidator) OnAddToField(field reflect.StructField) error {
+	switch field.Type.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if field.Type.OverflowInt(int64(v.Max)) {
+			return fmt.Errorf("maximum %d does not fit the field type %s", v.Max, field.Type)
+		}
+		return nil
+	default:
+		return fmt.Errorf("MaxValidator can only be applied to int types, got %s", field.Type.Kind())
 	}
 }

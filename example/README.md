@@ -1,23 +1,24 @@
 ## Purpose
 
-Example package demonstrates typical applications of annotations
+The example package shows typical uses of annotations.
 
 ### Annotated user model
 
-[user.go](./user.go) contains a simple user model with annotations both for User type and
-for its fields.
+[user.go](./user.go) has a simple user model with annotations on the `User` type and on its
+fields.
 
 ### 1. [validate_example_test.go](./validate_example_test.go)
 
-Example `validators` in this package are used both as **validators** and **annotations**
-(something that you can't achieve with built-in struct tags) and should map them additionally
+The annotations of the `validators` package are also validators: they have a `Validate` method.
+The example reads the field annotations by the `Validator` interface and calls them. A struct tag
+can only hold a string, so with tags you need extra code that maps each tag to a validator.
 
-### 2. [introspect_example_test.go](./introspect_example_test.go) 
+### 2. [introspect_example_test.go](./introspect_example_test.go)
 
-Validators annotations also have `Introspect` method allowing us to expose our validation rules to 
-a Frontend application.
+The validator annotations also have an `Introspect` method. It describes the validation rules, so
+they can be sent to a frontend application.
 
 ### 3. [orm_example_test.go](./orm_example_test.go)
 
-`Table` and `Column` annotations from `orm` package are applied to the same model
-type and its fields. Example shows "INSERT" SQL statement generation based on these annotations.
+The `Table` and `Column` annotations of the `orm` package are added to the same model type and its
+fields. The example builds an "INSERT" SQL statement from these annotations.

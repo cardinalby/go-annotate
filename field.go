@@ -1,62 +1,54 @@
 package annotate
 
 import (
-	"reflect"
-	"strings"
+	"fmt"
 
+	"github.com/cardinalby/go-annotate/annotated"
+	"github.com/cardinalby/go-annotate/internal/registry"
 	"github.com/cardinalby/go-fieldsx"
 )
 
-type FieldHandle interface {
-	TargetHandle
-	Add(annotation ...fieldAnnotationInterface)
-}
-
-// Field returns a handle to the struct field referenced by ref, used to read
-// its annotations (you can also add annotations, but normally you would use FieldsOf instead)
+// Field adds the annotations to the struct field referenced by ref and returns the target of the
+// field. Use it for a field found at run time, or for a field of a struct declared in another
+// package; annotate the fields of your own struct with Struct.
 //
-//	 refs, _ := fieldsx.Refs(userReflectType)
-//	 for ref := range refs {
-//			annotations := Get[MyAnnotation](annotate.Field(ref))
-//	 }
-func Field(ref fieldsx.Ref) FieldHandle {
-	return fieldHandle{ref: ref}
-}
-
-type fieldHandle struct {
-	ref fieldsx.Ref
-}
-
-func (h fieldHandle) target() target {
-	field := h.ref.Field()
-	return target{
-		key:   h.ref.Key(),
-		field: &field,
-		desc:  h.desc(),
+//	ref, _ := fieldsx.ByName(reflect.TypeOf(user), "Name")
+//	annotate.Field(ref, ColumnAnnotation{Name: "name"})
+//
+// A field promoted from an embedded struct belongs to the struct that declares it (see
+// annotated.FieldTarget): the annotations are seen by every struct that embeds it.
+//
+// Field panics if: ref is nil; ref is a field of a nested struct reached through a field that is
+// not embedded (User.Address.City: annotate City as a field of Address instead); an annotation is
+// nil or a pointer; an add hook of an annotation returns an error; or an annotation type that is
+// not Repeatable would be on the field more than once.
+func Field(ref fieldsx.Ref, annotations ...AnyFieldAnnotation) annotated.FieldTarget {
+	if ref == nil {
+		panic("annotate: Field needs a fieldsx.Ref, got nil")
 	}
+	checkNotNested(ref)
+	target := annotated.Field(ref)
+	add(registry.Global, registry.FieldTarget(target.Ref()), sliceOfAny(annotations))
+	return target
 }
 
-// desc renders the target as the dotted field path, e.g. `field models.Outer.In.B` for a nested
-// field, walking the Ref chain so every step's name is shown rather than the index path.
-func (h fieldHandle) desc() string {
-	var sb strings.Builder
-	sb.WriteString("field ")
-	sb.WriteString(h.ref.StructType().String())
-	for _, step := range h.ref.Unnest() {
-		sb.WriteByte('.')
-		sb.WriteString(step.Field().Name)
+// checkNotNested panics if ref is a field of a nested struct reached through a field that is not
+// embedded. Readers of ref.StructType() (reflect.VisibleFields, TypeTarget.IterateFieldsWith) do
+// not see such a field, so annotating it "through" the outer struct would be misleading: it
+// would annotate the nested struct for all its uses.
+func checkNotNested(ref fieldsx.Ref) {
+	via, ok := registry.NotEmbeddedOnPath(ref)
+	if !ok {
+		return
 	}
-	return sb.String()
-}
-
-func (h fieldHandle) Add(annotations ...fieldAnnotationInterface) {
-	globalRegistry.add(h.target(), sliceOfAny(annotations))
-}
-
-func (h fieldHandle) GetAll() []any {
-	return globalRegistry.getAll(h.ref.Key())
-}
-
-func (h fieldHandle) GetByReflectType(aType reflect.Type) []any {
-	return globalRegistry.getByType(h.ref.Key(), aType)
+	declaring := registry.DeclaringField(ref)
+	path := ref.StructType().String()
+	for _, step := range ref.Unnest() {
+		path += "." + step.Field().Name
+	}
+	panic(fmt.Sprintf(
+		"annotate: field %s belongs to the nested struct %s, because the field %s is not embedded; "+
+			"readers of %s do not see it: annotate %s as a field of %s",
+		path, declaring.StructType(), via.Field().Name,
+		ref.StructType(), declaring.Field().Name, declaring.StructType()))
 }

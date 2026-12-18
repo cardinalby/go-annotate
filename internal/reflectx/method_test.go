@@ -17,8 +17,14 @@ type ifaceT interface {
 	DoArg(int) int
 }
 
+func (recvT) unexp()        {}
+func (*recvT) unexpPtr()    {}
 func plainFn(recvT) string  { return "x" }
 func takesIface(ifaceT) int { return 0 }
+
+type genT[T any] struct{}
+
+func (genT[T]) unexp() {}
 
 func TestCanonicalRecv(t *testing.T) {
 	valT := reflect.TypeFor[recvT]()
@@ -110,6 +116,17 @@ func TestMethodFromExpr_Interface(t *testing.T) {
 		}
 	})
 
+	t.Run("unexported interface method", func(t *testing.T) {
+		type withUnexported interface{ hidden() }
+		recv, m, err := MethodFromExpr(withUnexported.hidden)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if recv != reflect.TypeFor[withUnexported]() || m.Name != "hidden" {
+			t.Fatalf("got recv=%s name=%q", recv, m.Name)
+		}
+	})
+
 	t.Run("func with interface arg is not an interface method", func(t *testing.T) {
 		_, _, err := MethodFromExpr(takesIface)
 		if err == nil || !strings.Contains(err.Error(), "does not name a method of interface") {
@@ -128,6 +145,10 @@ func TestMethodFromExpr_Errors(t *testing.T) {
 		{"func without receiver", func() {}, "has no receiver parameter"},
 		{"plain function", plainFn, "is not a method of"},
 		{"bound method value with args", recvT{}.WithArg, "bound method value"},
+		{"unexported value method", recvT.unexp, "reflectx.recvT.unexp is not exported"},
+		{"unexported pointer method", (*recvT).unexpPtr, "*reflectx.recvT.unexpPtr is not exported"},
+		{"unexported value method via pointer", (*recvT).unexp, "*reflectx.recvT.unexp is not exported"},
+		{"unexported method of a generic type", genT[int].unexp, "reflectx.genT[int].unexp is not exported"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

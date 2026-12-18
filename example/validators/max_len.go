@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"cardinalby/go-annotate"
+	"github.com/cardinalby/go-annotate"
 )
 
 type MaxLenValidator struct {
@@ -12,7 +12,7 @@ type MaxLenValidator struct {
 	Max int
 }
 
-var _ annotate.Configurable = MaxLenValidator{}
+var _ annotate.FieldAddHook = MaxLenValidator{}
 
 func MaxLen(max int) MaxLenValidator {
 	return MaxLenValidator{
@@ -20,21 +20,28 @@ func MaxLen(max int) MaxLenValidator {
 	}
 }
 
+// Validate works with reflect, not with a type switch: OnAddToField accepts named types too
+// (type Email string), and a type switch on string would not match them.
 func (v MaxLenValidator) Validate(value any) error {
-	switch val := value.(type) {
-	case string:
-		if len(val) > v.Max {
-			return fmt.Errorf("string length %d exceeds maximum length %d", len(val), v.Max)
+	rv := reflect.ValueOf(value)
+	switch {
+	case rv.Kind() == reflect.String:
+		if rv.Len() > v.Max {
+			return fmt.Errorf("string length %d exceeds maximum length %d", rv.Len(), v.Max)
 		}
-	case []byte:
-		if len(val) > v.Max {
-			return fmt.Errorf("byte slice length %d exceeds maximum length %d", len(val), v.Max)
+	case isByteSlice(reflect.TypeOf(value)):
+		if rv.Len() > v.Max {
+			return fmt.Errorf("byte slice length %d exceeds maximum length %d", rv.Len(), v.Max)
 		}
 	default:
-		// SHOULD NOT happen due to ValidateField config
+		// SHOULD NOT happen due to the OnAddToField check
 		return fmt.Errorf("MaxLen validator only supports string and []byte types, got %T", value)
 	}
 	return nil
+}
+
+func isByteSlice(t reflect.Type) bool {
+	return t != nil && t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8
 }
 
 func (v MaxLenValidator) Introspect() (name string, params map[string]any) {
@@ -43,16 +50,12 @@ func (v MaxLenValidator) Introspect() (name string, params map[string]any) {
 	}
 }
 
-func (v MaxLenValidator) AnnotationConfig() annotate.AnnotationConfig {
-	return annotate.AnnotationConfig{
-		ValidateField: func(field reflect.StructField) error {
-			if field.Type.Kind() != reflect.String && field.Type.Kind() != reflect.Slice {
-				return fmt.Errorf(
-					"MaxLen validator can only be applied to string or slice fields, got %s",
-					field.Type.Kind(),
-				)
-			}
-			return nil
-		},
+func (v MaxLenValidator) OnAddToField(field reflect.StructField) error {
+	if field.Type.Kind() != reflect.String && !isByteSlice(field.Type) {
+		return fmt.Errorf(
+			"MaxLen validator can only be applied to string or []byte fields, got %s",
+			field.Type,
+		)
 	}
+	return nil
 }

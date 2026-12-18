@@ -8,10 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"cardinalby/go-annotate"
-	"cardinalby/go-annotate/example/orm"
-
-	"github.com/cardinalby/go-fieldsx"
+	"github.com/cardinalby/go-annotate/annotated"
+	"github.com/cardinalby/go-annotate/example/orm"
 )
 
 func TestOrmExample(t *testing.T) {
@@ -33,32 +31,28 @@ func SaveToDB(obj any) error {
 	value := reflect.ValueOf(obj)
 	objType := value.Type()
 
-	tables := annotate.Get[orm.TableAnnotation](annotate.ReflectType(objType))
-	if len(tables) == 0 {
-		return fmt.Errorf("type %s has no orm.Table annotation", objType)
+	if objType.Kind() != reflect.Struct {
+		return fmt.Errorf("%s is not a struct", objType)
 	}
 
-	refs, err := fieldsx.Refs(objType)
-	if err != nil {
-		return fmt.Errorf("%s is not a struct", objType)
+	target := annotated.ReflectType(objType)
+	table, ok := target.GetOne[orm.TableAnnotation]()
+	if !ok {
+		return fmt.Errorf("type %s has no orm.Table annotation", objType)
 	}
 
 	var columns, placeholders []string
 	var args []any
-	for ref := range refs {
-		cols := annotate.Get[orm.ColumnAnnotation](annotate.Field(ref))
-		if len(cols) == 0 {
-			continue
-		}
-		columns = append(columns, cols[0].Name)
+	for field, col := range target.IterateFieldsWith[orm.ColumnAnnotation]() {
+		columns = append(columns, col.Name)
 		placeholders = append(placeholders, "?")
-		args = append(args, value.FieldByIndex(ref.Index().Path()).Interface())
+		args = append(args, value.FieldByIndex(field.Index).Interface())
 	}
 
 	// query with placeholders and values separately
 	query := fmt.Sprintf(
 		"INSERT INTO %s (%s) VALUES (%s)",
-		tables[0].Name,
+		table.Name,
 		strings.Join(columns, ", "),
 		strings.Join(placeholders, ", "),
 	)

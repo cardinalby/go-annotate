@@ -2,8 +2,10 @@ package validators
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 
-	"cardinalby/go-annotate"
+	"github.com/cardinalby/go-annotate"
 )
 
 type InValidator struct {
@@ -18,10 +20,8 @@ func In(values ...any) InValidator {
 }
 
 func (v InValidator) Validate(value any) error {
-	for _, v := range v.Values {
-		if v == value {
-			return nil
-		}
+	if slices.Contains(v.Values, value) {
+		return nil
 	}
 	return fmt.Errorf("value '%v' is not in the allowed set %v", value, v.Values)
 }
@@ -32,8 +32,17 @@ func (v InValidator) Introspect() (name string, params map[string]any) {
 	}
 }
 
-func (v InValidator) AnnotationConfig() annotate.AnnotationConfig {
-	return annotate.AnnotationConfig{
-		// how to restrict to only comparable types?
+// OnAddToField is called by annotate for each In(...) applied to a field. It sees the values of
+// this instance, so it can check them against the field type.
+func (v InValidator) OnAddToField(field reflect.StructField) error {
+	if !field.Type.Comparable() {
+		return fmt.Errorf("In validator can only be applied to fields of a comparable type, got %s", field.Type)
 	}
+	for _, value := range v.Values {
+		// Validate compares with ==, so a value of another type could never match
+		if reflect.TypeOf(value) != field.Type {
+			return fmt.Errorf("value %#v is of type %T, but the field is of type %s", value, value, field.Type)
+		}
+	}
+	return nil
 }

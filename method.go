@@ -4,75 +4,53 @@ import (
 	"fmt"
 	"reflect"
 
-	"cardinalby/go-annotate/internal/reflectx"
+	"github.com/cardinalby/go-annotate/annotated"
+	"github.com/cardinalby/go-annotate/internal/registry"
 )
 
-type MethodHandle interface {
-	TargetHandle
-	Add(annotations ...methodAnnotationInterface)
+// Method adds the annotations to the method given by the method expression methodExpr and
+// returns the target of the method. methodExpr names an exported method of a concrete type
+// (User.Save, (*User).Delete) or a method of an interface (Repository.Find). For the methods of
+// your own struct, Struct annotates them together with the struct.
+//
+//	var _ = annotate.Method(Repository.Find, RouteAnnotation{Path: "/items/{id}"})
+//
+// A method promoted from an embedded struct belongs to the type that declares it (see
+// annotated.MethodTarget): the annotations are seen by every type that embeds it.
+//
+// Method panics if: methodExpr is not a method expression of a named type (for example a plain
+// function or a bound method value user.Save); it names an unexported method of a concrete type
+// (reflect does not list them); an annotation is nil or a pointer; an add hook of an annotation
+// returns an error; or an annotation type that is not Repeatable would be on the method more than
+// once.
+func Method(methodExpr any, annotations ...AnyMethodAnnotation) annotated.MethodTarget {
+	recv, name := methodExprRecv(methodExpr)
+	target := resolveMethod(recv, name)
+	addToMethod(target, annotations)
+	return target
 }
 
-// Method returns a handle to the method given by the method-expression methodExpr, used to
-// annotate it (it can also read annotations, but you would use ReflectMethod instead.
-// methodExpr may target a concrete type (User.Save, (*User).Delete) or an interface (SomeInterface.Read).
-// Panics if methodExpr is not a method expression of a named type (a plain function or a bound
-// method value)
-//
-//	annotate.Method(User.Save).Add(TxAnnotation{})
-func Method(methodExpr any) MethodHandle {
-	recv, m, err := reflectx.MethodFromExpr(methodExpr)
+// methodExprRecv returns the receiver type of the method expression as it is written, and the
+// method name. Panics if methodExpr is not a method expression of a named type.
+func methodExprRecv(methodExpr any) (reflect.Type, string) {
+	recv, name, err := registry.MethodExprRecv(methodExpr)
 	if err != nil {
 		panic("annotate: " + err.Error())
 	}
-	return methodHandle{recv: recv, method: m}
+	return recv, name
 }
 
-// ReflectMethod is the reflect-based form of Method: it returns a handle to the method named name
-// of recv. recv may be a concrete type or an interface (named or anonymous).
-// Supposed to be used for reading annotations for the method.
-// Returns an error if recv has no such method.
-//
-//	it := reflect.TypeOf(user) // or reflect.TypeFor[SomeInterface]()
-//	for i := 0; i < it.NumMethod(); i++ {
-//		h, _ := annotate.ReflectMethod(it, it.Method(i).Name)
-//		anns := annotate.GetAll(h)
-//	}
-func ReflectMethod(recv reflect.Type, name string) (MethodHandle, error) {
-	canonical := reflectx.CanonicalRecv(recv, name)
-	m, ok := canonical.MethodByName(name)
+// resolveMethod returns the target of the method name of recv.
+func resolveMethod(recv reflect.Type, name string) annotated.MethodTarget {
+	target, ok := annotated.ReflectMethod(recv, name)
 	if !ok {
-		return nil, fmt.Errorf("annotate: %s has no method %q", recv, name)
+		// should never happen: methodExprRecv has checked that recv has the method
+		panic(fmt.Sprintf("annotate: method %s not found in %s", name, recv))
 	}
-	return methodHandle{recv: canonical, method: m}, nil
+	return target
 }
 
-// methodKey is the comparable identity of a method target: its canonical receiver and name.
-type methodKey struct {
-	recv reflect.Type
-	name string
-}
-
-type methodHandle struct {
-	recv   reflect.Type
-	method reflect.Method
-}
-
-func (h methodHandle) target() target {
-	return target{
-		key:    methodKey{recv: h.recv, name: h.method.Name},
-		method: &h.method,
-		desc:   "method " + h.recv.String() + "." + h.method.Name,
-	}
-}
-
-func (h methodHandle) Add(annotations ...methodAnnotationInterface) {
-	globalRegistry.add(h.target(), sliceOfAny(annotations))
-}
-
-func (h methodHandle) GetAll() []any {
-	return globalRegistry.getAll(h.target().key)
-}
-
-func (h methodHandle) GetByReflectType(aType reflect.Type) []any {
-	return globalRegistry.getByType(h.target().key, aType)
+// addToMethod adds the annotations to the method target.
+func addToMethod(target annotated.MethodTarget, annotations []AnyMethodAnnotation) {
+	add(registry.Global, registry.MethodTarget(target.Recv(), target.Method()), sliceOfAny(annotations))
 }

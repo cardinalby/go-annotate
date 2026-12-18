@@ -1,5 +1,5 @@
-module cardinalby/go-annotate
+module github.com/cardinalby/go-annotate
 
-go 1.24.5
+go 1.27
 
-require github.com/cardinalby/go-fieldsx v1.1.0
+require github.com/cardinalby/go-fieldsx v1.2.0

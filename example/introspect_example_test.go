@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"cardinalby/go-annotate"
-
-	"github.com/cardinalby/go-fieldsx"
+	"github.com/cardinalby/go-annotate/annotated"
 )
 
 func TestExampleIntrospect(t *testing.T) {
@@ -37,26 +35,18 @@ type Introspectable interface {
 // the field's json name (or Go name) to a map from rule name to its parameters. Fields without
 // introspectable annotations are omitted.
 func GetValidationRules[StructT any]() map[string]map[string]any {
-	refs, err := fieldsx.RefsFor[StructT]()
-	if err != nil {
-		return nil // not a struct
-	}
-
 	rules := make(map[string]map[string]any)
-	for ref := range refs {
-		fieldRules := make(map[string]any)
-		for _, ann := range annotate.Get[Introspectable](annotate.Field(ref)) {
-			name, params := ann.Introspect()
-			fieldRules[name] = params
-		}
-		if len(fieldRules) == 0 {
-			continue
-		}
-		key := ref.Field().Name
-		if jsonTag := ref.Field().Tag.Get("json"); jsonTag != "" {
+	// yields nothing if StructT is not a struct
+	for field, ann := range annotated.Type[StructT]().IterateFieldsWith[Introspectable]() {
+		key := field.Name
+		if jsonTag := field.Tag.Get("json"); jsonTag != "" {
 			key = jsonTag
 		}
-		rules[key] = fieldRules
+		if rules[key] == nil {
+			rules[key] = make(map[string]any)
+		}
+		name, params := ann.Introspect()
+		rules[key][name] = params
 	}
 	return rules
 }

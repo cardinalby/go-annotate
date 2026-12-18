@@ -2,19 +2,18 @@ package reflectx
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
-// This test targets a latent correctness risk in MethodFromExpr: concreteMethodFromExpr identifies
-// a method by comparing code pointers (m.Func.Pointer() == pc) and returns the FIRST method in the
-// receiver's method set whose pointer matches. reflect's docs warn that a func's Pointer value is
-// not a reliable identity, and the linker may fold byte-identical functions to a single code
-// pointer (identical-code folding). If two methods of the same receiver share a PC, MethodFromExpr
-// resolves both expressions to whichever method NumMethod() lists first (methods are ordered
-// lexicographically), silently annotating the wrong method.
+// concreteMethodFromExpr identifies a method by its code pointer. reflect's docs warn that a
+// func's Pointer is not a reliable identity: a toolchain may merge methods with identical code
+// into one function (identical-code folding), and then several methods of one receiver share a
+// pointer. MethodFromExpr must then return an error and never resolve to another method.
 //
-// icfProbe declares many empty methods — the most trivially identical bodies possible (a bare
-// return) — to maximize the chance the toolchain collapses some pair to a single code pointer.
+// The gc toolchain does not merge methods, so here every expression resolves to its own method.
+// icfProbe declares many empty methods, the most identical bodies possible, to make the test
+// meaningful on a toolchain that does merge.
 type icfProbe struct{}
 
 func (icfProbe) M00() {}
@@ -28,48 +27,46 @@ func (icfProbe) M07() {}
 func (icfProbe) M08() {}
 func (icfProbe) M09() {}
 
-// icfMethods are the same methods as expressions, for pointer inspection and resolution.
+// icfMethods are the same methods as expressions, in the order of the method set.
 var icfMethods = []any{
 	icfProbe.M00, icfProbe.M01, icfProbe.M02, icfProbe.M03, icfProbe.M04,
 	icfProbe.M05, icfProbe.M06, icfProbe.M07, icfProbe.M08, icfProbe.M09,
 }
 
-func TestMethodFromExpr_PCCollisionResolvesWrongMethod(t *testing.T) {
+func TestMethodFromExpr_SharedCodePointerIsNeverResolvedWrong(t *testing.T) {
 	rt := reflect.TypeOf(icfProbe{})
 
-	// Detect any two methods of the same receiver that fold to a single code pointer.
-	byPC := map[uintptr]string{}
-	var collisions [][2]string
+	// how many methods of the receiver have each code pointer
+	sharedBy := map[uintptr]int{}
 	for i := 0; i < rt.NumMethod(); i++ {
-		m := rt.Method(i)
-		pc := m.Func.Pointer()
-		t.Logf("%s pc=%#x", m.Name, pc)
-		if prev, ok := byPC[pc]; ok {
-			collisions = append(collisions, [2]string{prev, m.Name})
-		} else {
-			byPC[pc] = m.Name
-		}
+		sharedBy[rt.Method(i).Func.Pointer()]++
 	}
 
-	if len(collisions) == 0 {
-		t.Skip("toolchain did not fold any identical method bodies to a shared code pointer; the " +
-			"pointer-comparison risk in concreteMethodFromExpr is latent but not reproducible on this build")
-	}
-
-	// A collision is active: every method expression must still resolve to its own name. The bug
-	// manifests when an expression resolves to the OTHER method sharing its pointer.
 	for i, expr := range icfMethods {
-		want := rt.Method(i).Name // M00..M09 sort in declaration order
+		want := rt.Method(i) // M00..M09 sort in declaration order
 		_, m, err := MethodFromExpr(expr)
-		if err != nil {
-			t.Fatalf("MethodFromExpr(%s): %v", want, err)
+		if sharedBy[want.Func.Pointer()] > 1 {
+			if err == nil {
+				t.Fatalf("%s shares its code pointer with another method, but resolved to %s "+
+					"with no error", want.Name, m.Name)
+			}
+			continue
 		}
-		if m.Name != want {
-			t.Fatalf("BUG reproduced: expression for %q resolved to %q (PC collision); "+
-				"concreteMethodFromExpr returns the first pointer match instead of the right method",
-				want, m.Name)
+		if err != nil {
+			t.Fatalf("MethodFromExpr(%s): %v", want.Name, err)
+		}
+		if m.Name != want.Name {
+			t.Fatalf("expression for %s resolved to %s", want.Name, m.Name)
 		}
 	}
-	t.Fatalf("PC collisions present (%v) yet all expressions resolved correctly — "+
-		"reconsider the reproduction strategy", collisions)
+}
+
+func TestAmbiguousMethodError(t *testing.T) {
+	rt := reflect.TypeOf(icfProbe{})
+	err := ambiguousMethodError(rt, reflect.TypeOf(icfProbe.M00), []reflect.Method{rt.Method(0), rt.Method(1)})
+	for _, part := range []string{"func(reflectx.icfProbe)", "reflectx.icfProbe (M00, M01)", "can not be identified"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Fatalf("error %q does not contain %q", err, part)
+		}
+	}
 }

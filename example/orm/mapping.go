@@ -1,6 +1,6 @@
 package orm
 
-import "cardinalby/go-annotate"
+import "github.com/cardinalby/go-annotate"
 
 type TableAnnotation struct {
 	annotate.TypeAnnotation

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"reflect"
 
-	"cardinalby/go-annotate"
+	"github.com/cardinalby/go-annotate"
 )
 
 type RequiredValidator struct {

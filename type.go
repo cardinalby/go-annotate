@@ -1,54 +1,24 @@
 package annotate
 
 import (
-	"reflect"
+	"github.com/cardinalby/go-annotate/annotated"
+	"github.com/cardinalby/go-annotate/internal/registry"
 )
 
-type TypeHandle interface {
-	TargetHandle
-
-	// Add applies the annotations to the target. It may be called only once per target
-	// (do it in an init function). Panics if: called a second time for the same target;
-	// any annotation is nil; an annotation's config disallows the target's kind or type;
-	// or a non-repeatable annotation type is supplied more than once.
-	Add(annotations ...typeAnnotationInterface)
-}
-
-// Type returns a handle to the type T, used to annotate it or read its annotations.
+// Type adds the annotations to the type T and returns the target of T. Use it for a type that is
+// not a struct, such as an enum type or an interface, or for a type declared in another package.
+// For your own struct, Struct annotates the type, its fields and its methods in one place. A
+// pointer type is the same target as the type it points to: Type[*Status] annotates Status.
 //
-//	annotate.Type[User]().Add(DbAnnotation{Table: "users"})
-//	dbs := annotate.Get[DbAnnotation](annotate.Type[User]())
-func Type[T any]() TypeHandle {
-	return typeHandle{t: reflect.TypeFor[T]()}
-}
-
-// ReflectType is the reflect-based form of Type: it returns a handle to the type t.
+//	var _ = annotate.Type[Status](EnumAnnotation{})
 //
-//	all := annotate.ReflectType(reflect.TypeOf(user)).GetAll()
-func ReflectType(t reflect.Type) TypeHandle {
-	return typeHandle{t: t}
-}
-
-type typeHandle struct {
-	t reflect.Type
-}
-
-func (h typeHandle) target() target {
-	return target{
-		key:  h.t,
-		typ:  h.t,
-		desc: "type " + h.t.String(),
-	}
-}
-
-func (h typeHandle) Add(annotations ...typeAnnotationInterface) {
-	globalRegistry.add(h.target(), sliceOfAny(annotations))
-}
-
-func (h typeHandle) GetAll() []any {
-	return globalRegistry.getAll(h.t)
-}
-
-func (h typeHandle) GetByReflectType(aType reflect.Type) []any {
-	return globalRegistry.getByType(h.t, aType)
+// Each instantiation of a generic type is a target of its own: Type[Box[int]] does not annotate
+// Box[string].
+//
+// Type panics if: an annotation is nil or a pointer; an add hook of an annotation returns an
+// error; or an annotation type that is not Repeatable would be on the type more than once.
+func Type[T any](annotations ...AnyTypeAnnotation) annotated.TypeTarget {
+	target := annotated.Type[T]()
+	add(registry.Global, registry.TypeTarget(target.Type()), sliceOfAny(annotations))
+	return target
 }
