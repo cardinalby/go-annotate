@@ -10,6 +10,8 @@ import (
 )
 
 type benchStruct struct{ Name string }
+type benchGeneric[T any] struct{ Name string }
+type benchNotAnnotated struct{ Name string }
 type benchSvc struct{}
 
 func (benchSvc) Run() {}
@@ -22,12 +24,15 @@ type benchCase struct {
 func benchCases() []benchCase {
 	ref, _ := fieldsx.ByNameFor[benchStruct]("Name")
 	if len(annotated.Field(ref).GetAll[any]()) == 0 {
-		annotate.Struct(func(s *benchStruct, a *annotate.StructAnnotator) {
-			a.Type(DbAnnotation{}, StrValidatorAnnotation{}, IntValidatorAnnotation{})
-			a.Field(&s.Name, DbAnnotation{}, StrValidatorAnnotation{}, IntValidatorAnnotation{})
+		annotate.Type[benchStruct](DbAnnotation{}, StrValidatorAnnotation{}, IntValidatorAnnotation{})
+		annotate.FieldsOf(func(s *benchStruct, f *annotate.Fields) {
+			f.Add(&s.Name, DbAnnotation{}, StrValidatorAnnotation{}, IntValidatorAnnotation{})
 		})
 		annotate.Method(benchSvc.Run, DbAnnotation{})
+		annotate.Type[benchGeneric[any]](DbAnnotation{})
+		annotate.FieldsOf(func(s *benchGeneric[any], f *annotate.Fields) { f.Add(&s.Name, DbAnnotation{}) })
 	}
+	genericRef, _ := fieldsx.ByNameFor[benchGeneric[int]]("Name")
 	svcType := reflect.TypeFor[benchSvc]()
 	return []benchCase{
 		{"Field/GetOne_concrete", func() { _, _ = annotated.Field(ref).GetOne[DbAnnotation]() }},
@@ -37,6 +42,9 @@ func benchCases() []benchCase {
 		{"Field/GetOne_no_match", func() { _, _ = annotated.Field(ref).GetOne[HttpAnnotation]() }},
 		{"Type/GetOne_concrete", func() { _, _ = annotated.Type[benchStruct]().GetOne[DbAnnotation]() }},
 		{"Type/GetAll_interface", func() { _ = annotated.Type[benchStruct]().GetAll[Validator]() }},
+		{"Type/GetOne_not_annotated", func() { _, _ = annotated.Type[benchNotAnnotated]().GetOne[DbAnnotation]() }},
+		{"Type/GetOne_generic", func() { _, _ = annotated.Type[benchGeneric[int]]().GetOne[DbAnnotation]() }},
+		{"Field/GetOne_generic", func() { _, _ = annotated.Field(genericRef).GetOne[DbAnnotation]() }},
 		{"Method/ReflectMethod+GetOne", func() {
 			h, _ := annotated.ReflectMethod(svcType, "Run")
 			_, _ = h.GetOne[DbAnnotation]()

@@ -47,18 +47,23 @@ func Validate(obj any) error {
 		return validatable.Validate()
 	}
 
-	errs := make(FieldErrors)
 	value := reflect.ValueOf(obj)
-	// yields nothing if obj is not a struct
-	for field, validator := range annotated.ReflectType(value.Type()).IterateFieldsWith[Validator]() {
-		fieldValue := value.FieldByIndex(field.Index).Interface()
-		if err := validator.Validate(fieldValue); err != nil {
-			// use json tag if present as key
-			key := field.Name
-			if jsonTag := field.Tag.Get("json"); jsonTag != "" {
-				key = jsonTag
+	if value.Kind() != reflect.Struct {
+		return nil
+	}
+	errs := make(FieldErrors)
+	for _, field := range reflect.VisibleFields(value.Type()) {
+		target, _ := annotated.ReflectField(value.Type(), field)
+		for _, validator := range target.GetAll[Validator]() {
+			fieldValue := value.FieldByIndex(field.Index).Interface()
+			if err := validator.Validate(fieldValue); err != nil {
+				// use json tag if present as key
+				key := field.Name
+				if jsonTag := field.Tag.Get("json"); jsonTag != "" {
+					key = jsonTag
+				}
+				errs[key] = err.Error()
 			}
-			errs[key] = err.Error()
 		}
 	}
 	if len(errs) == 0 {

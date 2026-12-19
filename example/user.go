@@ -21,26 +21,25 @@ type User struct {
 // }
 
 func init() {
-	annotate.Struct(func(u *User, a *annotate.StructAnnotator) {
-		a.Type(
-			orm.Table("users"),
-		)
-		a.Field(&u.Name,
+	annotate.Type[User](orm.Table("users"))
+
+	annotate.FieldsOf(func(u *User, f *annotate.Fields) {
+		f.Add(&u.Name,
 			orm.Column("name"),
 			validators.MaxLen(50),
 		)
-		a.Field(&u.Age,
+		f.Add(&u.Age,
 			orm.Column("age"),
 			validators.Required(),
 			validators.Max(150),
 		)
-		a.Field(&u.Sex,
+		f.Add(&u.Sex,
 			orm.Column("sex"),
 			validators.In("male", "female"),
 		)
 
-		// a.Field(&u.Name, orm.Table(""))      // won't compile, not a field annotation
-		// a.Field(&u.Name, validators.Max(5))  // panics at start: Max is for integer fields
-		// a.Field(&u.Sex, validators.In(1, 2)) // panics at start: 1 is not a string
+		// f.Add(&u.Name, orm.Table(""))      // won't compile, not a field annotation
+		// f.Add(&u.Name, validators.Max(5))  // panics at start: Max is for integer fields
+		// f.Add(&u.Sex, validators.In(1, 2)) // panics at start: 1 is not a string
 	})
 }

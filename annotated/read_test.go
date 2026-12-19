@@ -77,11 +77,13 @@ func TestPublic_GetByInterfaceReturnsAllMatching(t *testing.T) {
 
 func TestPublic_FieldByInterfaceReturnsAllMatching(t *testing.T) {
 	type IfaceField struct{ Value string }
-	annotate.Field(fieldRef[IfaceField](t, "Value"),
-		StrValidatorAnnotation{MaxLength: 3},
-		DbAnnotation{Table: "ignored_for_iface"}, // not a Validator
-		IntValidatorAnnotation{Max: 9},
-	)
+	annotate.FieldsOf(func(s *IfaceField, f *annotate.Fields) {
+		f.Add(&s.Value,
+			StrValidatorAnnotation{MaxLength: 3},
+			DbAnnotation{Table: "ignored_for_iface"}, // not a Validator
+			IntValidatorAnnotation{Max: 9},
+		)
+	})
 
 	validators := fieldTargetByName[IfaceField](t, "Value").GetAll[Validator]()
 	requireLen(t, validators, 2)
@@ -137,7 +139,7 @@ func TestPublic_GetOneReturnsFirstMatch(t *testing.T) {
 
 func TestPublic_GetOneOnFieldAndMethod(t *testing.T) {
 	type ReadField struct{ Name string }
-	annotate.Field(fieldRef[ReadField](t, "Name"), DbAnnotation{Table: "col"})
+	annotate.FieldsOf(func(s *ReadField, f *annotate.Fields) { f.Add(&s.Name, DbAnnotation{Table: "col"}) })
 	ref, _ := fieldsx.ByNameFor[ReadField]("Name")
 	db, ok := annotated.Field(ref).GetOne[DbAnnotation]()
 	requireEqual(t, true, ok)
@@ -171,7 +173,8 @@ func (hasSvc) Run() {}
 func TestPublic_Has(t *testing.T) {
 	type HasType struct{ Name string }
 	typ := annotate.Type[HasType](DbAnnotation{Table: "t"}, StrValidatorAnnotation{MaxLength: 1})
-	field := annotate.Field(fieldRef[HasType](t, "Name"), DbAnnotation{Table: "col"})
+	annotate.FieldsOf(func(s *HasType, f *annotate.Fields) { f.Add(&s.Name, DbAnnotation{Table: "col"}) })
+	field := fieldTargetByName[HasType](t, "Name")
 	method := annotate.Method(hasSvc.Run, DbAnnotation{Table: "run"})
 
 	// by concrete type
@@ -197,11 +200,11 @@ func TestPublic_ReflectField(t *testing.T) {
 		A string
 		rfInner
 	}
-	annotate.Struct(func(o *rfOuter, a *annotate.StructAnnotator) {
-		a.Field(&o.A, DbAnnotation{Table: "a"})
+	annotate.FieldsOf(func(o *rfOuter, f *annotate.Fields) {
+		f.Add(&o.A, DbAnnotation{Table: "a"})
 	})
-	annotate.Struct(func(i *rfInner, a *annotate.StructAnnotator) {
-		a.Field(&i.B, DbAnnotation{Table: "b"})
+	annotate.FieldsOf(func(i *rfInner, f *annotate.Fields) {
+		f.Add(&i.B, DbAnnotation{Table: "b"})
 	})
 	outer := reflect.TypeFor[rfOuter]()
 

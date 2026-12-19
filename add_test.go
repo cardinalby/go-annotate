@@ -269,9 +269,9 @@ func TestIgnore_DoesNotCountForRepeatable(t *testing.T) {
 	r := registry.New()
 	// IgnoredAnnotation is not Repeatable, but it is never stored, so it never conflicts
 	addType[User](r, IgnoredAnnotation{Note: "x"}, IgnoredAnnotation{Note: "y"})
+	requireLen(t, allOfType[User](r), 0)
 	addType[User](r, IgnoredAnnotation{Note: "z"}, DbAnnotation{Table: "users"})
 	requireLen(t, allOfType[User](r), 1)
-	requireLen(t, r.Entries(), 1)
 }
 
 // ---------------------------------------------------------------------------

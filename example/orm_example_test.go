@@ -35,15 +35,19 @@ func SaveToDB(obj any) error {
 		return fmt.Errorf("%s is not a struct", objType)
 	}
 
-	target := annotated.ReflectType(objType)
-	table, ok := target.GetOne[orm.TableAnnotation]()
+	table, ok := annotated.ReflectType(objType).GetOne[orm.TableAnnotation]()
 	if !ok {
 		return fmt.Errorf("type %s has no orm.Table annotation", objType)
 	}
 
 	var columns, placeholders []string
 	var args []any
-	for field, col := range target.IterateFieldsWith[orm.ColumnAnnotation]() {
+	for _, field := range reflect.VisibleFields(objType) {
+		target, _ := annotated.ReflectField(objType, field)
+		col, ok := target.GetOne[orm.ColumnAnnotation]()
+		if !ok {
+			continue
+		}
 		columns = append(columns, col.Name)
 		placeholders = append(placeholders, "?")
 		args = append(args, value.FieldByIndex(field.Index).Interface())

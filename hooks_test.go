@@ -36,17 +36,17 @@ func TestPublic_AddHookSeesEachInstance(t *testing.T) {
 	// The first use of the annotation type is valid. The following ones must still be checked
 	// with their own values.
 	requireNotPanics(t, func() {
-		annotate.Struct(func(l *Limits, a *annotate.StructAnnotator) { a.Field(&l.Big, LimitAnnotation{Max: 1000}) })
+		annotate.FieldsOf(func(l *Limits, f *annotate.Fields) { f.Add(&l.Big, LimitAnnotation{Max: 1000}) })
 	})
 	requirePanicsContaining(t, "limit 1000 does not fit int8", func() {
-		annotate.Struct(func(l *Limits, a *annotate.StructAnnotator) { a.Field(&l.Small, LimitAnnotation{Max: 1000}) })
+		annotate.FieldsOf(func(l *Limits, f *annotate.Fields) { f.Add(&l.Small, LimitAnnotation{Max: 1000}) })
 	})
 	requirePanicsContaining(t, "cannot be added to field annotate_test.Limits.Name: field type string is not an integer", func() {
-		annotate.Struct(func(l *Limits, a *annotate.StructAnnotator) { a.Field(&l.Name, LimitAnnotation{Max: 1}) })
+		annotate.FieldsOf(func(l *Limits, f *annotate.Fields) { f.Add(&l.Name, LimitAnnotation{Max: 1}) })
 	})
 	// a rejected add stores nothing: the field can be annotated correctly afterwards
 	requireNotPanics(t, func() {
-		annotate.Struct(func(l *Limits, a *annotate.StructAnnotator) { a.Field(&l.Small, LimitAnnotation{Max: 100}) })
+		annotate.FieldsOf(func(l *Limits, f *annotate.Fields) { f.Add(&l.Small, LimitAnnotation{Max: 100}) })
 	})
 	limit, ok := fieldTargetByName[Limits](t, "Small").GetOne[LimitAnnotation]()
 	requireEqual(t, true, ok)
@@ -83,10 +83,8 @@ func TestPublic_OnlyTheHookOfTheTargetKindIsCalled(t *testing.T) {
 	var calls []string
 	ann := AllHooksAnnotation{calls: &calls}
 
-	annotate.Struct(func(h *HookKinds, a *annotate.StructAnnotator) {
-		a.Type(ann)
-		a.Field(&h.Name, ann)
-	})
+	annotate.Type[HookKinds](ann)
+	annotate.FieldsOf(func(h *HookKinds, f *annotate.Fields) { f.Add(&h.Name, ann) })
 	annotate.Method(hooksSvc.Run, ann)
 
 	requireEqual(t, "[type HookKinds field Name method Run]", fmt.Sprint(calls))

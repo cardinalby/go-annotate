@@ -2,6 +2,7 @@ package example
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/cardinalby/go-annotate/annotated"
@@ -36,17 +37,23 @@ type Introspectable interface {
 // introspectable annotations are omitted.
 func GetValidationRules[StructT any]() map[string]map[string]any {
 	rules := make(map[string]map[string]any)
-	// yields nothing if StructT is not a struct
-	for field, ann := range annotated.Type[StructT]().IterateFieldsWith[Introspectable]() {
-		key := field.Name
-		if jsonTag := field.Tag.Get("json"); jsonTag != "" {
-			key = jsonTag
+	structType := reflect.TypeFor[StructT]()
+	if structType.Kind() != reflect.Struct {
+		return rules
+	}
+	for _, field := range reflect.VisibleFields(structType) {
+		target, _ := annotated.ReflectField(structType, field)
+		for _, ann := range target.GetAll[Introspectable]() {
+			key := field.Name
+			if jsonTag := field.Tag.Get("json"); jsonTag != "" {
+				key = jsonTag
+			}
+			if rules[key] == nil {
+				rules[key] = make(map[string]any)
+			}
+			name, params := ann.Introspect()
+			rules[key][name] = params
 		}
-		if rules[key] == nil {
-			rules[key] = make(map[string]any)
-		}
-		name, params := ann.Introspect()
-		rules[key][name] = params
 	}
 	return rules
 }

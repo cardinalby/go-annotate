@@ -4,8 +4,11 @@ The example package shows typical uses of annotations.
 
 ### Annotated user model
 
-[user.go](./user.go) has a simple user model with annotations on the `User` type and on its
-fields.
+[user.go](./user.go) has a simple user model. It annotates the `User` type with `annotate.Type`
+and its fields with `annotate.FieldsOf`.
+
+The examples find the annotated fields with a loop over `reflect.VisibleFields` and read the
+annotations of each field with `annotated.ReflectField`.
 
 ### 1. [validate_example_test.go](./validate_example_test.go)
 

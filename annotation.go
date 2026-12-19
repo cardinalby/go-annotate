@@ -47,7 +47,7 @@ type AnyTypeAnnotation interface {
 //		return []annotate.AnyFieldAnnotation{Required(), MaxLen(254)}
 //	}
 //
-//	a.Field(&u.Email, Email()...)
+//	f.Add(&u.Email, Email()...)
 type AnyFieldAnnotation interface {
 	canAnnotateField()
 }
@@ -98,8 +98,8 @@ type TypeAddHook interface {
 // FieldAddHook is an optional interface of an annotation: see "Add hooks" in the package
 // documentation.
 type FieldAddHook interface {
-	// OnAddToField is called when the annotation is added to the struct field f. f is the field
-	// of the struct that declares it, also when it was referenced through an outer struct.
+	// OnAddToField is called when the annotation is added to the struct field f, as reflect
+	// describes it for the struct of the FieldsOf call.
 	OnAddToField(f reflect.StructField) error
 }
 

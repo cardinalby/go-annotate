@@ -35,8 +35,8 @@ type User struct {
 
 func init() {
     // add annotations with package "annotate"
-    annotate.Struct(func(u *User, a *annotate.StructAnnotator) {
-        a.Field(&u.Name, orm.Column("name"), validators.MaxLen(50))
+    annotate.FieldsOf(func(u *User, f *annotate.Fields) {
+        f.Add(&u.Name, orm.Column("name"), validators.MaxLen(50))
     })
 }
 ```
@@ -44,10 +44,13 @@ func init() {
 ```go
 // read annotations with package "annotated"
 func printColumns(obj any) {
-    t := annotated.ReflectType(reflect.TypeOf(obj))
-    for field, col := range t.IterateFieldsWith[orm.ColumnAnnotation]() {
-        // col is of type orm.ColumnAnnotation
-        fmt.Println("field", field.Name, "column", col.Name)
+    t := reflect.TypeOf(obj)
+    for _, field := range reflect.VisibleFields(t) {
+        target, _ := annotated.ReflectField(t, field)
+        if col, ok := target.GetOne[orm.ColumnAnnotation](); ok {
+            // col is of type orm.ColumnAnnotation
+            fmt.Println("field", field.Name, "column", col.Name)
+        }
     }
 }
 ```
@@ -88,7 +91,8 @@ The compiler rejects an annotation on a target of a wrong kind.
 
 ### 2. Annotate
 
-Annotate a struct, its fields and its methods in one place:
+There is one function for each kind of target: `Type` for types, `FieldsOf` for struct fields and
+`Method` for methods.
 
 ```go
 type User struct {
@@ -96,27 +100,26 @@ type User struct {
     Age  int
 }
 
-var _ = annotate.Struct(func(u *User, a *annotate.StructAnnotator) {
-    a.Type(TableAnnotation{Name: "users"})
-    a.Field(&u.Name, ColumnAnnotation{Name: "name"})
-    a.Field(&u.Age, ColumnAnnotation{Name: "age"})
+var _ = annotate.Type[User](TableAnnotation{Name: "users"})
+
+var _ = annotate.FieldsOf(func(u *User, f *annotate.Fields) {
+    f.Add(&u.Name, ColumnAnnotation{Name: "name"})
+    f.Add(&u.Age, ColumnAnnotation{Name: "age"})
 })
 
 type UserAPI struct{}
 
 func (api *UserAPI) Get(w http.ResponseWriter, r *http.Request) {}
 
-var _ = annotate.Struct(func(api *UserAPI, a *annotate.StructAnnotator) {
-    a.Method((*UserAPI).Get, RouteAnnotation{Pattern: "GET /users/{id}"})
-})
+var _ = annotate.Method((*UserAPI).Get, RouteAnnotation{Pattern: "GET /users/{id}"})
 ```
 
-A `Struct` call annotates only what the struct declares itself. Annotate a field or a method that
-the struct gets from an embedded struct, and a field of a nested struct, in a `Struct` call for
-the struct that declares it.
+`FieldsOf` names a field by its address in a probe value of the struct. It annotates only the
+fields that the struct declares. Annotate a field that the struct gets from an embedded struct,
+and a field of a nested struct, in a `FieldsOf` call for the struct that declares it.
 
-For other targets (a type that is not a struct, an interface method, a type of another package)
-use `Type`, `Field` and `Method`:
+The same functions annotate a type that is not a struct, an interface method, or a type of another
+package (for example a struct made by a code generator):
 
 ```go
 var _ = annotate.Type[Status](EnumAnnotation{})
@@ -144,43 +147,57 @@ hasTable := annotated.Type[User]().Has[TableAnnotation]() // true
 all := annotated.Type[User]().GetAll[any]()               // all annotations of User
 ```
 
-Walk the annotated fields of a struct. `field` is a `reflect.StructField`:
+To find the annotated fields of a struct, loop over `reflect.VisibleFields`. It also lists the
+fields promoted from embedded structs; they have the annotations of the struct that declares them.
 
 ```go
 value := reflect.ValueOf(user)
 
-for field, col := range annotated.ReflectType(t).IterateFieldsWith[ColumnAnnotation]() {
-    fmt.Println(col.Name, "=", value.FieldByIndex(field.Index))
+for _, field := range reflect.VisibleFields(t) {
+    target, _ := annotated.ReflectField(t, field)
+    if col, ok := target.GetOne[ColumnAnnotation](); ok {
+        fmt.Println(col.Name, "=", value.FieldByIndex(field.Index))
+    }
 }
 ```
 
 The type argument may be an interface. Then you get the annotations that implement it:
 
 ```go
-for field, v := range annotated.ReflectType(t).IterateFieldsWith[Validator]() {
-    if err := v.Validate(value.FieldByIndex(field.Index).Interface()); err != nil {
-        fmt.Println(field.Name, err)
+for _, field := range reflect.VisibleFields(t) {
+    target, _ := annotated.ReflectField(t, field)
+    for _, v := range target.GetAll[Validator]() {
+        if err := v.Validate(value.FieldByIndex(field.Index).Interface()); err != nil {
+            fmt.Println(field.Name, err)
+        }
     }
 }
 ```
 
-Find all targets in the program that have an annotation:
+To find the annotated methods of a type, loop over its methods. The method set of a pointer type
+has the value-receiver and the pointer-receiver methods. For example, register the routes of a
+controller:
 
 ```go
-for typ, table := range annotated.IterateTypesWith[TableAnnotation]() {
-    fmt.Println(typ.Type(), "->", table.Name)
+mux := http.NewServeMux()
+api := reflect.ValueOf(&UserAPI{})
+for i := range api.Type().NumMethod() {
+    m, _ := annotated.ReflectMethod(api.Type(), api.Type().Method(i).Name)
+    if route, ok := m.GetOne[RouteAnnotation](); ok {
+        handler := api.Method(i).Interface().(func(http.ResponseWriter, *http.Request))
+        mux.HandleFunc(route.Pattern, handler)
+    }
 }
 ```
 
-There are also `IterateFieldsWith` and `IterateMethodsWith`.
+There is no list of all annotated targets in the program. A reader gets the types it works with
+from its user, for example with a registration call like `orm.Register[User]()`.
 
-| Target | Annotate                             | Read, named in the code          | Read, found at run time                     |
-|--------|--------------------------------------|----------------------------------|---------------------------------------------|
-| type   | `annotate.Type[T](...)`              | `annotated.Type[T]()`            | `annotated.ReflectType(t)`                  |
-| field  | `annotate.Field(ref, ...)` \*        | `annotated.Field(ref)` \*        | `annotated.ReflectField(structType, field)` |
-| method | `annotate.Method(T.MethodName, ...)` | `annotated.Method(T.MethodName)` | `annotated.ReflectMethod(t, name)`          |
-
-`annotate.Struct` annotates a struct type, its fields and its methods together.
+| Target | Annotate                                         | Read, named in the code          | Read, found at run time                     |
+|--------|--------------------------------------------------|----------------------------------|---------------------------------------------|
+| type   | `annotate.Type[T](...)`                          | `annotated.Type[T]()`            | `annotated.ReflectType(t)`                  |
+| field  | `f.Add(&s.Name, ...)` in `annotate.FieldsOf`     | `annotated.Field(ref)` \*        | `annotated.ReflectField(structType, field)` |
+| method | `annotate.Method(T.MethodName, ...)`             | `annotated.Method(T.MethodName)` | `annotated.ReflectMethod(t, name)`          |
 
 \* `ref` is a field reference from [go-fieldsx](https://github.com/cardinalby/go-fieldsx).
 
@@ -204,6 +221,36 @@ func (m MaxAnnotation) OnAddToField(f reflect.StructField) error {
 }
 ```
 
+## Generics
+
+All instantiations of a generic type are one target, like they have the same struct tags. The
+same is true for its fields and methods. Annotate a generic type through any instantiation, for
+example with `any` as the type argument, and read the annotations through any other one:
+
+```go
+// Model is a base of ORM entities with an ID of any type.
+type Model[ID any] struct {
+    ID        ID
+    CreatedAt time.Time
+}
+
+var _ = annotate.FieldsOf(func(m *Model[any], f *annotate.Fields) {
+    f.Add(&m.ID, ColumnAnnotation{Name: "id"})
+    f.Add(&m.CreatedAt, ColumnAnnotation{Name: "created_at"})
+})
+
+type Order struct {
+    Model[int64] // ID and CreatedAt have the annotations added through Model[any]
+    Total int
+}
+```
+
+The rules are the same as for other targets: calls through different instantiations add to the
+same target, and an annotation type that is not `Repeatable` can be on it only once.
+
+An add hook checks only the instantiation of the call: with `Model[any]`, a hook on `ID` sees the
+type `any`. If a hook checks the field type, use a type argument that the hook accepts.
+
 ## When method annotations are useful
 
 Go can not intercept a method call: when code calls `api.Get(w, r)`, nothing reads the
@@ -223,8 +270,14 @@ in that call: it needs no reflection.
 
 ## Limitations
 
-- Each instantiation of a generic type is a target of its own: `Box[int]` and `Box[string]` are
-  annotated separately.
+- reflect does not tell which generic type an instantiation comes from, so it is found by the
+  package and the type name. Two generic types with the same name in one package (only types
+  declared inside functions can have one) share annotations if they also have the same fields and
+  method names.
+- A type defined from an instantiation (`type UserPage Page[User]`) is a new type: it does not
+  share the annotations of `Page`.
+- `FieldsOf` names a field by its address, so only exported fields of a struct of another package
+  can be annotated.
 - Only exported methods of concrete types can be annotated: reflect does not list unexported
   methods. Unexported methods of interfaces are supported.
 - A method promoted from an embedded struct has the annotations of the method of that struct.

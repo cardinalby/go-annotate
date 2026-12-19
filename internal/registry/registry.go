@@ -6,32 +6,24 @@
 package registry
 
 import (
-	"iter"
+	"reflect"
 	"sync"
-)
 
-// Entry is what the registry stores for one target. An Entry is never changed after it is
-// stored: when annotations are added to a target again, a new Entry replaces it.
-type Entry struct {
-	Target      Target
-	Annotations []any
-}
+	"github.com/cardinalby/go-fieldsx"
+)
 
 // Registry stores the annotations of targets (types, fields and methods). It is safe for
 // concurrent use.
 //
-// Annotations are added when the program starts and then only read, so the targets are kept in a
+// Annotations are added when the program starts and then only read, so they are kept in a
 // sync.Map: reads take no lock and scale with the number of cores. Writes take mu.
 type Registry struct {
-	// target key -> *Entry
+	// target key -> []any. A stored slice is never changed: when annotations are added to a
+	// target again, a new slice replaces it.
 	targets sync.Map
 
-	// mu guards entries and positions, and serializes all writes
+	// mu serializes all writes
 	mu sync.Mutex
-	// entries holds the current Entry of each target, in the order of the first add to the target
-	entries []*Entry
-	// positions maps a target key to its index in entries
-	positions map[any]int
 }
 
 // Global is the registry of the program: package annotate writes to it, package annotated reads
@@ -40,7 +32,7 @@ var Global = New()
 
 // New creates a new empty registry.
 func New() *Registry {
-	return &Registry{positions: make(map[any]int)}
+	return &Registry{}
 }
 
 // Add appends annotations to the annotations of the target t. Before it changes anything, it
@@ -52,11 +44,7 @@ func (r *Registry) Add(t Target, annotations []any, check func(existing []any) e
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	pos, exists := r.positions[t.Key]
-	var existing []any
-	if exists {
-		existing = r.entries[pos].Annotations
-	}
+	existing := r.Annotations(t.Key)
 	if check != nil {
 		if err := check(existing); err != nil {
 			return err
@@ -65,64 +53,75 @@ func (r *Registry) Add(t Target, annotations []any, check func(existing []any) e
 	if len(annotations) == 0 {
 		return nil
 	}
-
-	if !exists {
-		e := &Entry{Target: t, Annotations: annotations}
-		r.positions[t.Key] = len(r.entries)
-		r.entries = append(r.entries, e)
-		r.targets.Store(t.Key, e)
+	if len(existing) == 0 {
+		r.targets.Store(t.Key, annotations)
 		return nil
 	}
 	merged := make([]any, 0, len(existing)+len(annotations))
 	merged = append(append(merged, existing...), annotations...)
-	// the first Target is kept: all Targets with the same key describe the same target
-	e := &Entry{Target: r.entries[pos].Target, Annotations: merged}
-	r.entries[pos] = e
-	r.targets.Store(t.Key, e)
+	r.targets.Store(t.Key, merged)
 	return nil
 }
 
 // Annotations returns the annotations of the target with the given key, in the order they were
 // added, or nil. The caller must not change the returned slice: it is the stored one.
 func (r *Registry) Annotations(key any) []any {
-	e, ok := r.targets.Load(key)
+	stored, ok := r.targets.Load(key)
 	if !ok {
 		return nil
 	}
-	return e.(*Entry).Annotations
+	return stored.([]any)
 }
 
-// Entries returns the entries of all targets stored so far, in the order of the first add to each
-// target. The result is a new slice; the caller must not change the entries.
-func (r *Registry) Entries() []*Entry {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// a copy: Add replaces the elements of r.entries
-	res := make([]*Entry, len(r.entries))
-	copy(res, r.entries)
-	return res
-}
+// The read functions below (TypeAnnotations, FieldAnnotations, MethodAnnotations) first look up
+// the key made from the type itself. It is the key of every type that is not generic, so such a
+// read needs one lookup and no TypeKey call. The targets of a generic type are stored only under
+// the key of the generic type: it is looked up next. The keys are made in the read functions and
+// not by a shared helper, so that they do not escape to the heap.
 
-// TargetsWith returns an iterator over the targets of the given kind in r that have an
-// annotation of type A (or, if A is an interface, an annotation that implements it), together
-// with that annotation. A target with several such annotations is yielded once for each of them.
-// Targets come in the order of their first add, annotations in the order they were added.
-// Only the annotations added before the iteration starts are yielded.
-func TargetsWith[A any](r *Registry, kind Kind) iter.Seq2[Target, A] {
-	return func(yield func(Target, A) bool) {
-		for _, e := range r.Entries() {
-			if e.Target.Kind != kind {
-				continue
-			}
-			for _, a := range e.Annotations {
-				if typed, ok := a.(A); ok {
-					if !yield(e.Target, typed) {
-						return
-					}
-				}
-			}
-		}
+// TypeAnnotations returns the annotations of the type target t (see TypeKey). The caller must
+// not change the returned slice.
+func (r *Registry) TypeAnnotations(t reflect.Type) []any {
+	if stored, ok := r.targets.Load(t); ok {
+		return stored.([]any)
 	}
+	if generic := genericOf(t); generic != nil {
+		return r.Annotations(generic)
+	}
+	return nil
+}
+
+// FieldAnnotations returns the annotations of the field target ref (see FieldKey). ref must be a
+// result of DeclaringField or FieldOf. The caller must not change the returned slice.
+func (r *Registry) FieldAnnotations(ref fieldsx.Ref) []any {
+	structType, index := ref.StructType(), ref.Index()
+	if stored, ok := r.targets.Load(fieldKey{owner: structType, index: index}); ok {
+		return stored.([]any)
+	}
+	if generic := genericOf(structType); generic != nil {
+		return r.Annotations(fieldKey{owner: generic, index: index})
+	}
+	return nil
+}
+
+// MethodAnnotations returns the annotations of the method target (see MethodKey). recv must be a
+// result of ResolveMethod. The caller must not change the returned slice.
+func (r *Registry) MethodAnnotations(recv reflect.Type, name string) []any {
+	owner := DerefType(recv)
+	if stored, ok := r.targets.Load(methodKey{owner: owner, name: name}); ok {
+		return stored.([]any)
+	}
+	if generic := genericOf(owner); generic != nil {
+		return r.Annotations(methodKey{owner: generic, name: name})
+	}
+	return nil
+}
+
+// genericOf returns the generic type of t (see TypeKey), or nil if t is not an instantiation of
+// a generic type.
+func genericOf(t reflect.Type) *genericType {
+	generic, _ := TypeKey(t).(*genericType)
+	return generic
 }
 
 // FirstOf returns the first annotation that is of type A (or implements A, if A is an

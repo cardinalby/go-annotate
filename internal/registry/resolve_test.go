@@ -1,7 +1,6 @@
 package registry
 
 import (
-	"fmt"
 	"io"
 	"reflect"
 	"testing"
@@ -52,22 +51,6 @@ func TestDeclaringFieldAndFieldOf(t *testing.T) {
 	requireEqual(t, false, ok)
 	_, ok = FieldOf(reflect.TypeFor[int](), sf)
 	requireEqual(t, false, ok)
-}
-
-func TestVisibleFields(t *testing.T) {
-	fields := VisibleFields(reflect.TypeFor[resOuter]())
-	// A, the embedded resInner, and the promoted B
-	requireLen(t, fields, 3)
-	own, _ := fieldsx.ByNameFor[resInner]("B")
-	requireEqual(t, "B", fields[2].Field.Name)
-	requireEqual(t, FieldKey(own), fields[2].Key)
-
-	// the result is cached
-	again := VisibleFields(reflect.TypeFor[resOuter]())
-	requireEqual(t, &fields[0], &again[0])
-
-	requireLen(t, VisibleFields(reflect.TypeFor[int]()), 0)
-	requireLen(t, VisibleFields(nil), 0)
 }
 
 func TestMethodExprRecv(t *testing.T) {
@@ -161,31 +144,4 @@ func TestNotEmbeddedOnPath(t *testing.T) {
 	}
 	_, ok := NotEmbeddedOnPath(nil)
 	requireEqual(t, false, ok)
-}
-
-func TestMethodSet(t *testing.T) {
-	// *resOuter: own Get2, Own; promoted Get (value receiver) and Set (pointer receiver)
-	var names []string
-	for _, m := range MethodSet(reflect.TypeFor[resOuter]()) {
-		names = append(names, m.Method.Name)
-		// the method is described for *resOuter
-		requireEqual(t, reflect.TypeFor[*resOuter](), m.Method.Type.In(0))
-	}
-	requireEqual(t, "[Get Get2 Own Set]", fmt.Sprint(names))
-
-	set := MethodSet(reflect.TypeFor[resOuter]())
-	requireEqual(t, MethodKey(reflect.TypeFor[resInner](), "Get"), set[0].Key)
-	requireEqual(t, MethodKey(reflect.TypeFor[resOuter](), "Own"), set[2].Key)
-	requireEqual(t, MethodKey(reflect.TypeFor[*resInner](), "Set"), set[3].Key)
-
-	// the result is cached
-	requireEqual(t, &set[0], &MethodSet(reflect.TypeFor[resOuter]())[0])
-
-	// an interface: its own method set
-	set = MethodSet(reflect.TypeFor[io.Reader]())
-	requireLen(t, set, 1)
-	requireEqual(t, MethodKey(reflect.TypeFor[io.Reader](), "Read"), set[0].Key)
-
-	requireLen(t, MethodSet(nil), 0)
-	requireLen(t, MethodSet(reflect.TypeFor[int]()), 0)
 }

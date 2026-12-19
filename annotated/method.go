@@ -17,8 +17,8 @@ import (
 //     that implement the interface, nor to the same method of an interface that embeds it.
 //   - A method that a struct gets from an embedded interface belongs to the struct. For
 //     `type Logged struct{ io.Reader }`, Logged.Read is a target of its own, not io.Reader.Read.
-//   - Each instantiation of a generic type has its own methods: Box[int].Get and
-//     Box[string].Get are different targets.
+//   - All instantiations of a generic type have the same method targets: Box[int].Get and
+//     Box[string].Get are the same target. Recv is the instantiation the target was got for.
 //
 // Promoted methods are found by a detail of the gc compiler (it marks the code it generates for
 // a promoted method). If a future compiler changes it, promoted methods become targets of their
@@ -46,8 +46,16 @@ func Method(methodExpr any) MethodTarget {
 }
 
 // ReflectMethod returns the target for the method name of recv, a concrete type or an interface.
-// It reports false if recv has no such method. To find the annotated methods of a type, use
-// TypeTarget.IterateMethodsWith.
+// It reports false if recv has no such method. To find the annotated methods of a type, loop over
+// the methods of the type and call ReflectMethod for each:
+//
+//	t := reflect.TypeOf(api) // api is a *UserAPI: the method set of *T has all methods
+//	for i := range t.NumMethod() {
+//		m, _ := annotated.ReflectMethod(t, t.Method(i).Name)
+//		if route, ok := m.GetOne[RouteAnnotation](); ok { ... }
+//	}
+//
+// Or find the method of a gRPC call in an interceptor:
 //
 //	// info is a grpc.UnaryServerInfo; FullMethod is "/pkg.Service/Method"
 //	name := info.FullMethod[strings.LastIndex(info.FullMethod, "/")+1:]
@@ -74,7 +82,7 @@ func (t MethodTarget) Method() reflect.Method {
 }
 
 func (t MethodTarget) annotations() []any {
-	return registry.Global.Annotations(registry.MethodKey(t.recv, t.method.Name))
+	return registry.Global.MethodAnnotations(t.recv, t.method.Name)
 }
 
 // GetOne returns the first annotation of type A of the method and true, or the zero value and

@@ -19,8 +19,7 @@ func DerefType(t reflect.Type) reflect.Type {
 
 // DeclaringField returns the reference to the same field in the struct that declares it: a field
 // of a nested or embedded struct belongs to that struct, like a struct tag. nil stays nil.
-// Reading resolves both cases; adding accepts only fields promoted through embedded fields (see
-// NotEmbeddedOnPath).
+// Reading resolves both cases; adding accepts only the fields that the struct declares.
 func DeclaringField(ref fieldsx.Ref) fieldsx.Ref {
 	if ref != nil && ref.Index().IsNested() {
 		chain := ref.Unnest()
@@ -63,36 +62,6 @@ func FieldOf(structType reflect.Type, f reflect.StructField) (fieldsx.Ref, bool)
 	return DeclaringField(ref), true
 }
 
-// VisibleField is a field of reflect.VisibleFields together with the registry key of its target
-// (the field in the struct that declares it).
-type VisibleField struct {
-	Field reflect.StructField
-	Key   any
-}
-
-// visibleFields caches the result of VisibleFields: struct type -> []VisibleField.
-var visibleFields sync.Map
-
-// VisibleFields returns the fields of reflect.VisibleFields(t) with the keys of their targets, or
-// nil if t is not a struct. The result is cached: the caller must not change it.
-func VisibleFields(t reflect.Type) []VisibleField {
-	if t == nil || t.Kind() != reflect.Struct {
-		return nil
-	}
-	if cached, ok := visibleFields.Load(t); ok {
-		return cached.([]VisibleField)
-	}
-	fields := reflect.VisibleFields(t)
-	res := make([]VisibleField, 0, len(fields))
-	for _, f := range fields {
-		if ref, ok := FieldOf(t, f); ok {
-			res = append(res, VisibleField{Field: f, Key: FieldKey(ref)})
-		}
-	}
-	visibleFields.Store(t, res)
-	return res
-}
-
 // MethodExprRecv returns the receiver type of the method expression methodExpr as it is written
 // in the expression, and the method name. The receiver is not changed to its canonical form and
 // is not resolved to the declaring type: it is User for User.Save and *User for (*User).Save,
@@ -113,9 +82,15 @@ type resolvedMethod struct {
 	method reflect.Method
 }
 
-// resolvedMethods caches the result of ResolveMethod: methodKey{recv as given, name} ->
-// resolvedMethod. Finding the declaring type needs several reflect and runtime calls, and
-// ResolveMethod is on the read path.
+// resolveKey is the key of the resolvedMethods cache: the receiver type as given and the method
+// name.
+type resolveKey struct {
+	recv reflect.Type
+	name string
+}
+
+// resolvedMethods caches the result of ResolveMethod: resolveKey -> resolvedMethod. Finding the
+// declaring type needs several reflect and runtime calls, and ResolveMethod is on the read path.
 var resolvedMethods sync.Map
 
 // ResolveMethod returns the type that declares the method name of recv (see
@@ -125,7 +100,7 @@ func ResolveMethod(recv reflect.Type, name string) (reflect.Type, reflect.Method
 	if recv == nil {
 		return nil, reflect.Method{}, false
 	}
-	cacheKey := methodKey{recv: recv, name: name}
+	cacheKey := resolveKey{recv: recv, name: name}
 	if cached, ok := resolvedMethods.Load(cacheKey); ok {
 		res := cached.(resolvedMethod)
 		return res.recv, res.method, true
@@ -141,46 +116,4 @@ func ResolveMethod(recv reflect.Type, name string) (reflect.Type, reflect.Method
 	}
 	resolvedMethods.Store(cacheKey, resolvedMethod{recv: declaring, method: m})
 	return declaring, m, true
-}
-
-// MethodSetType returns the type whose method set has all methods of the type target t: *t for
-// a concrete type, so that pointer-receiver methods are included, and t itself for an interface.
-// It returns nil for a nil t.
-func MethodSetType(t reflect.Type) reflect.Type {
-	if t == nil || t.Kind() == reflect.Interface {
-		return t
-	}
-	return reflect.PointerTo(t)
-}
-
-// SetMethod is a method of the method set of a type together with the registry key of its target
-// (the method of the type that declares it).
-type SetMethod struct {
-	Method reflect.Method
-	Key    any
-}
-
-// methodSets caches the result of MethodSet: type -> []SetMethod.
-var methodSets sync.Map
-
-// MethodSet returns the methods of MethodSetType(t) with the keys of their targets, in the order
-// of reflect (sorted by name), or nil for a nil t. The result is cached: the caller must not
-// change it.
-func MethodSet(t reflect.Type) []SetMethod {
-	setType := MethodSetType(t)
-	if setType == nil {
-		return nil
-	}
-	if cached, ok := methodSets.Load(setType); ok {
-		return cached.([]SetMethod)
-	}
-	res := make([]SetMethod, 0, setType.NumMethod())
-	for i := range setType.NumMethod() {
-		m := setType.Method(i)
-		if declaring, _, ok := ResolveMethod(setType, m.Name); ok {
-			res = append(res, SetMethod{Method: m, Key: MethodKey(declaring, m.Name)})
-		}
-	}
-	methodSets.Store(setType, res)
-	return res
 }

@@ -17,6 +17,9 @@ import (
 //	type Outer struct{ Inner }
 //
 // Outer.B and Inner.B are the same target.
+//
+// All instantiations of a generic struct have the same field targets: Box[int].V and
+// Box[string].V are the same target. StructType is the instantiation the target was got for.
 type FieldTarget struct {
 	// ref always points to the field in the struct that declares it
 	ref fieldsx.Ref
@@ -34,11 +37,12 @@ func Field(ref fieldsx.Ref) FieldTarget {
 
 // ReflectField returns the target for the field f of structType, where f was got from structType
 // (or from a pointer to it): by Field, FieldByName, reflect.VisibleFields, etc. It reports false
-// if structType is not a struct or f is not its field.
+// if structType is not a struct or f is not its field. Loop over reflect.VisibleFields to find
+// the annotated fields of a struct type, including the promoted ones:
 //
 //	t := reflect.TypeOf(user)
-//	for i := range t.NumField() {
-//		f, _ := annotated.ReflectField(t, t.Field(i))
+//	for _, field := range reflect.VisibleFields(t) {
+//		f, _ := annotated.ReflectField(t, field)
 //		col, ok := f.GetOne[ColumnAnnotation]()
 //	}
 func ReflectField(structType reflect.Type, f reflect.StructField) (FieldTarget, bool) {
@@ -71,7 +75,7 @@ func (t FieldTarget) annotations() []any {
 	if t.ref == nil {
 		return nil
 	}
-	return registry.Global.Annotations(registry.FieldKey(t.ref))
+	return registry.Global.FieldAnnotations(t.ref)
 }
 
 // GetOne returns the first annotation of type A of the field and true, or the zero value and

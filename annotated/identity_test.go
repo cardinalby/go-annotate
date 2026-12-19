@@ -61,7 +61,7 @@ type promOuter struct {
 }
 
 func TestPublic_FieldOfNestedStructIsSameTargetAsOwnField(t *testing.T) {
-	annotate.Field(fieldRef[promInner](t, "B"), DbAnnotation{Table: "inner_b"})
+	annotate.FieldsOf(func(i *promInner, f *annotate.Fields) { f.Add(&i.B, DbAnnotation{Table: "inner_b"}) })
 
 	outer := reflect.TypeFor[promOuter]()
 	refs := map[string]func() (fieldsx.Ref, error){

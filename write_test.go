@@ -1,16 +1,16 @@
 package annotate_test
 
 import (
+	"io"
 	"reflect"
 	"testing"
 
 	"github.com/cardinalby/go-annotate"
 	"github.com/cardinalby/go-annotate/annotated"
-	"github.com/cardinalby/go-fieldsx"
 )
 
-// Tests of the functions Type, Field and Method. They use the global registry, so each test
-// annotates its own types.
+// Tests of the functions Type and Method (FieldsOf is tested in fields_test.go). They use the
+// global registry, so each test annotates its own types.
 
 // ---------------------------------------------------------------------------
 // Type
@@ -38,7 +38,7 @@ func TestPublic_PointerAnnotationPanics(t *testing.T) {
 
 	type PtrAnnField struct{ Name string }
 	requirePanicsContaining(t, "is a pointer", func() {
-		annotate.Field(fieldRef[PtrAnnField](t, "Name"), &DbAnnotation{Table: "x"})
+		annotate.FieldsOf(func(s *PtrAnnField, f *annotate.Fields) { f.Add(&s.Name, &DbAnnotation{Table: "x"}) })
 	})
 }
 
@@ -58,9 +58,11 @@ func TestPublic_AddReturnsTarget(t *testing.T) {
 	requireEqual(t, annotated.Type[AddResult](), typ)
 	requireEqual(t, reflect.TypeFor[AddResult](), typ.Type())
 
-	field := annotate.Field(fieldRef[AddResult](t, "Name"), DbAnnotation{Table: "col"})
-	requireEqual(t, reflect.TypeFor[AddResult](), field.StructType())
-	requireEqual(t, "Name", field.Field().Name)
+	fields := annotate.FieldsOf(func(s *AddResult, f *annotate.Fields) {
+		f.Add(&s.Name, DbAnnotation{Table: "col"})
+	})
+	requireEqual(t, typ, fields)
+	field := fieldTargetByName[AddResult](t, "Name")
 
 	method := annotate.Method(addResultSvc.Run, DbAnnotation{Table: "run"})
 	requireEqual(t, reflect.TypeFor[addResultSvc](), method.Recv())
@@ -75,177 +77,6 @@ func TestPublic_AddReturnsTarget(t *testing.T) {
 type addResultSvc struct{}
 
 func (addResultSvc) Run() {}
-
-// ---------------------------------------------------------------------------
-// Field: for fields found at run time
-// ---------------------------------------------------------------------------
-
-func TestPublic_FieldAddByName(t *testing.T) {
-	type ByNameStruct struct{ Title string }
-	ref, err := fieldsx.ByNameFor[ByNameStruct]("Title")
-	if err != nil {
-		t.Fatalf("ByNameFor: %v", err)
-	}
-	annotate.Field(ref, DbAnnotation{Table: "title_col"})
-
-	got := annotated.Field(ref).GetAll[DbAnnotation]()
-	requireLen(t, got, 1)
-	requireEqual(t, "title_col", got[0].Table)
-}
-
-func TestPublic_FieldAddByIndex(t *testing.T) {
-	type ByIndexStruct struct {
-		First  string
-		Second string
-	}
-	ref, _ := fieldsx.ByIndexFor[ByIndexStruct](1)
-	annotate.Field(ref, DbAnnotation{Table: "second_col"})
-
-	got := fieldTargetByName[ByIndexStruct](t, "Second").GetAll[DbAnnotation]()
-	requireLen(t, got, 1)
-	requireEqual(t, "second_col", got[0].Table)
-	requireLen(t, fieldTargetByName[ByIndexStruct](t, "First").GetAll[any](), 0)
-}
-
-func TestPublic_FieldNilRefPanics(t *testing.T) {
-	requirePanicsContaining(t, "annotate: Field needs a fieldsx.Ref, got nil", func() {
-		annotate.Field(nil, DbAnnotation{})
-	})
-}
-
-func TestPublic_FieldRepeatable(t *testing.T) {
-	type RepeatableField struct{ Role string }
-	annotate.Field(fieldRef[RepeatableField](t, "Role"),
-		RoleAnnotation{Role: "admin"},
-		RoleAnnotation{Role: "auditor"},
-	)
-
-	roles := fieldTargetByName[RepeatableField](t, "Role").GetAll[RoleAnnotation]()
-	requireLen(t, roles, 2)
-	requireEqual(t, "admin", roles[0].Role)
-	requireEqual(t, "auditor", roles[1].Role)
-}
-
-func TestPublic_FieldSecondAddAppends(t *testing.T) {
-	type DoubleField struct{ Name string }
-	annotate.Field(fieldRef[DoubleField](t, "Name"), DbAnnotation{Table: "a"})
-	target := annotate.Field(fieldRef[DoubleField](t, "Name"), HttpAnnotation{Path: "/b"})
-	requireLen(t, target.GetAll[any](), 2)
-	requirePanicsContaining(t, "cannot be added to field annotate_test.DoubleField.Name more than once", func() {
-		annotate.Field(fieldRef[DoubleField](t, "Name"), DbAnnotation{Table: "c"})
-	})
-}
-
-func TestPublic_FieldIgnoredNotStored(t *testing.T) {
-	type IgnoredField struct{ Name string }
-	annotate.Field(fieldRef[IgnoredField](t, "Name"),
-		IgnoredAnnotation{Note: "x"},
-		DbAnnotation{Table: "kept"},
-	)
-
-	h := fieldTargetByName[IgnoredField](t, "Name")
-	requireLen(t, h.GetAll[any](), 1)
-	requireLen(t, h.GetAll[IgnoredAnnotation](), 0)
-}
-
-func TestPublic_FieldRestrictToFieldType(t *testing.T) {
-	type RestrictField struct {
-		Name string
-		Age  int
-	}
-	// allowed: the field's type is string
-	requireNotPanics(t, func() {
-		annotate.Field(fieldRef[RestrictField](t, "Name"), StringFieldAnnotation{})
-	})
-	requireLen(t, fieldTargetByName[RestrictField](t, "Name").GetAll[StringFieldAnnotation](), 1)
-
-	// rejected: the field's type is int, not string
-	requirePanicsContaining(t, "cannot be added to field", func() {
-		annotate.Field(fieldRef[RestrictField](t, "Age"), StringFieldAnnotation{})
-	})
-}
-
-func TestPublic_FieldAddPromotedByIndexPath(t *testing.T) {
-	type indexesInner struct {
-		A int
-		B string
-	}
-	type indexesOuter struct {
-		X int
-		indexesInner
-	}
-	// indexesInner (index 1) -> B (index 1)
-	ref, err := fieldsx.ByIndexFor[indexesOuter](1, 1)
-	if err != nil {
-		t.Fatalf("ByIndexFor: %v", err)
-	}
-	annotate.Field(ref, DbAnnotation{Table: "promoted_col"})
-
-	got := annotated.Field(ref).GetAll[DbAnnotation]()
-	requireLen(t, got, 1)
-	requireEqual(t, "promoted_col", got[0].Table)
-
-	// the same target as the field in its own struct; the message names the declaring struct
-	requireLen(t, fieldTargetByName[indexesInner](t, "B").GetAll[DbAnnotation](), 1)
-	requirePanicsContaining(t, "cannot be added to field annotate_test.indexesInner.B more than once", func() {
-		annotate.Field(fieldRef[indexesInner](t, "B"), DbAnnotation{Table: "x"})
-	})
-}
-
-func TestPublic_FieldOfNestedStructPanics(t *testing.T) {
-	type nestedInner struct{ V int }
-	type nestedOuter struct {
-		In  nestedInner
-		Ptr *nestedInner
-	}
-	for name, index := range map[string][]int{"by value": {0, 0}, "through a pointer": {1, 0}} {
-		ref, err := fieldsx.ByIndexFor[nestedOuter](index...)
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		requirePanicsContaining(t,
-			"annotate: field annotate_test.nestedOuter."+ref.Unnest()[0].Field().Name+".V belongs to the nested struct "+
-				"annotate_test.nestedInner, because the field "+ref.Unnest()[0].Field().Name+" is not embedded; "+
-				"readers of annotate_test.nestedOuter do not see it: annotate V as a field of annotate_test.nestedInner",
-			func() { annotate.Field(ref, DbAnnotation{Table: "x"}) })
-	}
-	// nothing was stored
-	requireLen(t, fieldTargetByName[nestedInner](t, "V").GetAll[any](), 0)
-}
-
-// FieldRecordingAnnotation records the fields it was added to.
-type FieldRecordingAnnotation struct{ annotate.FieldAnnotation }
-
-var recordedFields []reflect.StructField
-
-func (FieldRecordingAnnotation) OnAddToField(f reflect.StructField) error {
-	recordedFields = append(recordedFields, f)
-	return nil
-}
-
-func TestPublic_FieldAddHookGetsFieldOfDeclaringStruct(t *testing.T) {
-	type inner struct {
-		Skip int
-		V    int
-	}
-	type outer struct {
-		Skip1, Skip2 int
-		inner
-	}
-	recordedFields = nil
-	ref, err := fieldsx.ByIndexFor[outer](2, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	annotate.Field(ref, FieldRecordingAnnotation{})
-
-	requireLen(t, recordedFields, 1)
-	got := recordedFields[0]
-	requireEqual(t, "V", got.Name)
-	// index inside the declaring struct, not the path from the outer one
-	requireLen(t, got.Index, 1)
-	requireEqual(t, 1, got.Index[0])
-}
 
 // ---------------------------------------------------------------------------
 // Method
@@ -300,4 +131,98 @@ func TestPublic_MethodRejectsNonFunc(t *testing.T) {
 	requirePanicsContaining(t, "annotate: expected a method expression", func() {
 		annotate.Method(42, DbAnnotation{Table: "x"})
 	})
+}
+
+// methodSvcBase is embedded in methodSvc: its methods are promoted to methodSvc.
+type methodSvcBase struct{ pad int }
+
+func (methodSvcBase) Touch() string  { return "" } // value receiver
+func (*methodSvcBase) Flush() string { return "" } // pointer receiver
+
+type methodSvc struct {
+	Name string
+	methodSvcBase
+}
+
+func (methodSvc) Save() string      { return "" } // value receiver
+func (methodSvc) Load() string      { return "" } // value receiver
+func (*methodSvc) Delete() string   { return "" } // pointer receiver
+func (methodSvc) Untouched() string { return "" } // never annotated
+
+func TestPublic_MethodReceivers(t *testing.T) {
+	// value receiver
+	annotate.Method(methodSvc.Save, DbAnnotation{Table: "save"}, MethodOnlyAnnotation{})
+	// pointer receiver
+	annotate.Method((*methodSvc).Delete, DbAnnotation{Table: "delete"})
+	// value-receiver method written with the pointer type
+	annotate.Method((*methodSvc).Load, DbAnnotation{Table: "load"})
+
+	save := annotated.Method(methodSvc.Save)
+	requireLen(t, save.GetAll[any](), 2)
+	db, ok := save.GetOne[DbAnnotation]()
+	requireEqual(t, true, ok)
+	requireEqual(t, "save", db.Table)
+	requireEqual(t, reflect.TypeFor[methodSvc](), save.Recv())
+
+	del := annotated.Method((*methodSvc).Delete)
+	db, ok = del.GetOne[DbAnnotation]()
+	requireEqual(t, true, ok)
+	requireEqual(t, "delete", db.Table)
+	requireEqual(t, reflect.TypeFor[*methodSvc](), del.Recv())
+
+	// the same target as annotated.Method(methodSvc.Load) and ReflectMethod
+	db, ok = annotated.Method(methodSvc.Load).GetOne[DbAnnotation]()
+	requireEqual(t, true, ok)
+	requireEqual(t, "load", db.Table)
+	db, _ = mustReflectMethod(t, reflect.TypeFor[methodSvc](), "Load").GetOne[DbAnnotation]()
+	requireEqual(t, "load", db.Table)
+
+	// other methods and the type are separate targets
+	requireLen(t, annotated.Method(methodSvc.Untouched).GetAll[any](), 0)
+	requireLen(t, annotated.Type[methodSvc]().GetAll[any](), 0)
+}
+
+func TestPublic_MethodPromotedBelongsToDeclaringType(t *testing.T) {
+	// a promoted method annotates the type that declares it
+	annotate.Method(methodSvc.Touch, DbAnnotation{Table: "touch"})
+	annotate.Method((*methodSvc).Flush, DbAnnotation{Table: "flush"})
+
+	// stored on the type that declares the method
+	touch := annotated.Method(methodSvcBase.Touch)
+	db, ok := touch.GetOne[DbAnnotation]()
+	requireEqual(t, true, ok)
+	requireEqual(t, "touch", db.Table)
+	requireEqual(t, reflect.TypeFor[methodSvcBase](), touch.Recv())
+
+	flush := annotated.Method((*methodSvcBase).Flush)
+	db, ok = flush.GetOne[DbAnnotation]()
+	requireEqual(t, true, ok)
+	requireEqual(t, "flush", db.Table)
+	requireEqual(t, reflect.TypeFor[*methodSvcBase](), flush.Recv())
+
+	// the promoted method is the same target
+	db, _ = annotated.Method(methodSvc.Touch).GetOne[DbAnnotation]()
+	requireEqual(t, "touch", db.Table)
+
+	// the message names the declaring type
+	requirePanicsContaining(t, "cannot be added to method annotate_test.methodSvcBase.Touch more than once", func() {
+		annotate.Method(methodSvcBase.Touch, DbAnnotation{Table: "again"})
+	})
+}
+
+// ifaceHolder gets Read from an embedded interface: Read belongs to ifaceHolder.
+type ifaceHolder struct{ io.Reader }
+
+// otherIfaceHolder also embeds io.Reader.
+type otherIfaceHolder struct{ io.Reader }
+
+func TestPublic_MethodFromEmbeddedInterface(t *testing.T) {
+	annotate.Method(ifaceHolder.Read, DbAnnotation{Table: "holder_read"})
+	read := annotated.Method(ifaceHolder.Read)
+	requireEqual(t, reflect.TypeFor[ifaceHolder](), read.Recv())
+	requireLen(t, read.GetAll[any](), 1)
+
+	// io.Reader.Read and the Read of another struct are not changed
+	requireLen(t, annotated.Method(io.Reader.Read).GetAll[any](), 0)
+	requireLen(t, annotated.Method(otherIfaceHolder.Read).GetAll[any](), 0)
 }

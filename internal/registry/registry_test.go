@@ -95,12 +95,8 @@ func TestAdd_SecondAddAppends(t *testing.T) {
 	requireEqual(t, httpAnn{Path: "/users"}, all[1].(httpAnn))
 	// a slice returned before is not changed
 	requireLen(t, before, 1)
-
-	// the target keeps the position of its first add
-	entries := r.Entries()
-	requireLen(t, entries, 2)
-	requireEqual(t, reflect.TypeFor[userT](), entries[0].Target.Type)
-	requireLen(t, entries[0].Annotations, 2)
+	// the other target is not changed
+	requireLen(t, ofType[orderT, any](r), 1)
 }
 
 func TestAdd_CheckSeesExistingAndCanReject(t *testing.T) {
@@ -133,38 +129,18 @@ func TestAdd_CheckSeesExistingAndCanReject(t *testing.T) {
 func TestAdd_NoAnnotationsStoresNothing(t *testing.T) {
 	r := New()
 	mustAdd(t, r, typeTarget[userT]())
-	requireLen(t, r.Entries(), 0)
 	requireLen(t, ofType[userT, any](r), 0)
+	if r.Annotations(TypeKey(reflect.TypeFor[userT]())) != nil {
+		t.Fatal("expected nil annotations for a target with nothing stored")
+	}
 }
 
 func TestQueries_OnEmptyRegistry(t *testing.T) {
 	r := New()
 	requireLen(t, ofType[userT, any](r), 0)
 	requireLen(t, ofType[userT, dbAnn](r), 0)
-	requireLen(t, r.Entries(), 0)
 	// a nil key (the zero type target) is valid and reads nothing
 	requireLen(t, r.Annotations(TypeKey(nil)), 0)
-}
-
-func TestEntries_ResultDoesNotShareMemory(t *testing.T) {
-	type fourthT struct{}
-	r := New()
-	mustAdd(t, r, typeTarget[userT](), dbAnn{})
-	mustAdd(t, r, typeTarget[orderT](), dbAnn{})
-	mustAdd(t, r, typeTarget[productT](), dbAnn{})
-	entries := r.Entries()
-	requireLen(t, entries, 3)
-
-	// an append to the result must not write into the registry
-	mine := append(entries, &Entry{Target: typeTarget[httpAnn]()})
-	mustAdd(t, r, typeTarget[fourthT](), dbAnn{})
-	requireEqual(t, reflect.TypeFor[httpAnn](), mine[3].Target.Type)
-	requireEqual(t, reflect.TypeFor[fourthT](), r.Entries()[3].Target.Type)
-
-	// a later add to a target does not change the result taken before
-	mustAdd(t, r, typeTarget[userT](), httpAnn{})
-	requireLen(t, entries[0].Annotations, 1)
-	requireLen(t, r.Entries()[0].Annotations, 2)
 }
 
 // ---------------------------------------------------------------------------
@@ -245,54 +221,8 @@ func TestGetters_AllOfReturnsNewSlice(t *testing.T) {
 	requireEqual(t, dbAnn{Table: "users"}, ofType[userT, any](r)[0].(dbAnn))
 }
 
-// ---------------------------------------------------------------------------
-// TargetsWith
-// ---------------------------------------------------------------------------
-
-func TestTargetsWith_AnyYieldsEverything(t *testing.T) {
-	r := New()
-	mustAdd(t, r, typeTarget[userT](), dbAnn{Table: "users"}, httpAnn{Path: "/users"})
-	mustAdd(t, r, typeTarget[orderT]()) // a target whose annotations were all skipped
-	mustAdd(t, r, typeTarget[productT](), dbAnn{Table: "products"})
-	ref, _ := fieldsx.ByNameFor[userT]("Name")
-	mustAdd(t, r, FieldTarget(ref), dbAnn{Table: "name"})
-
-	var types []string
-	for target, a := range TargetsWith[any](r, KindType) {
-		requireEqual(t, KindType, target.Kind)
-		types = append(types, fmt.Sprintf("%s:%T", target.Type.Name(), a))
-	}
-	requireEqual(t,
-		"[userT:registry.dbAnn userT:registry.httpAnn productT:registry.dbAnn]",
-		fmt.Sprint(types))
-
-	n := 0
-	for target, a := range TargetsWith[dbAnn](r, KindField) {
-		n++
-		requireEqual(t, reflect.TypeFor[userT](), target.Field.StructType())
-		requireEqual(t, "name", a.Table)
-	}
-	requireEqual(t, 1, n)
-
-	for range TargetsWith[any](r, KindMethod) {
-		t.Fatal("unexpected method")
-	}
-}
-
-func TestTargetsWith_StopsWhenLoopBreaks(t *testing.T) {
-	r := New()
-	mustAdd(t, r, typeTarget[userT](), dbAnn{}, httpAnn{})
-	mustAdd(t, r, typeTarget[orderT](), dbAnn{})
-	n := 0
-	for range TargetsWith[any](r, KindType) {
-		n++
-		break
-	}
-	requireEqual(t, 1, n)
-}
-
-// TestRegistry_ConcurrentUse is meaningful with the race detector: adds, reads and enumeration
-// run at the same time.
+// TestRegistry_ConcurrentUse is meaningful with the race detector: adds and reads run at the
+// same time.
 func TestRegistry_ConcurrentUse(t *testing.T) {
 	r := New()
 	const writers, perWriter = 8, 200
@@ -311,24 +241,19 @@ func TestRegistry_ConcurrentUse(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := 0; i < perWriter; i++ {
-				_ = AllOf[dbAnn](r.Annotations([2]int{w, i}))
-				n := 0
-				for range TargetsWith[dbAnn](r, KindType) {
-					n++
-				}
-				if n > writers*perWriter {
-					t.Errorf("enumerated %d annotations, more than were stored", n)
+				if n := len(AllOf[dbAnn](r.Annotations([2]int{w, i}))); n > 1 {
+					t.Errorf("read %d annotations, more than were stored", n)
 				}
 			}
 		}()
 	}
 	wg.Wait()
 
-	n := 0
-	for range TargetsWith[dbAnn](r, KindType) {
-		n++
+	for w := 0; w < writers; w++ {
+		for i := 0; i < perWriter; i++ {
+			requireLen(t, r.Annotations([2]int{w, i}), 2)
+		}
 	}
-	requireEqual(t, writers*perWriter, n)
 
 	// the same target from many goroutines: every add is kept, none is lost
 	same := Target{Kind: KindType, Key: "same", Type: reflect.TypeFor[userT]()}

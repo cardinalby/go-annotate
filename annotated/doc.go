@@ -13,7 +13,8 @@
 //   - A method belongs to the type that declares it: a method promoted from an embedded type is
 //     the same target as the method of that type. A method that a struct gets from an embedded
 //     interface belongs to the struct. See MethodTarget.
-//   - Each instantiation of a generic type is a target of its own.
+//   - All instantiations of a generic type are one target, and so are their fields and their
+//     methods: Box[int] has the annotations added through Box[any].
 //
 // # Read
 //
@@ -21,18 +22,21 @@
 //
 //	table, ok := annotated.ReflectType(reflect.TypeOf(obj)).GetOne[orm.TableAnnotation]()
 //
-// TypeTarget.IterateFieldsWith walks the annotated fields of one struct type:
+// To find the annotated fields of a struct type, loop over its fields with reflect:
 //
 //	v := reflect.ValueOf(obj)
-//	for field, col := range annotated.ReflectType(v.Type()).IterateFieldsWith[orm.ColumnAnnotation]() {
-//		fmt.Println(col.Name, "=", v.FieldByIndex(field.Index))
+//	for _, field := range reflect.VisibleFields(v.Type()) {
+//		target, _ := annotated.ReflectField(v.Type(), field)
+//		if col, ok := target.GetOne[orm.ColumnAnnotation](); ok {
+//			fmt.Println(col.Name, "=", v.FieldByIndex(field.Index))
+//		}
 //	}
 //
-// TypeTarget.IterateMethodsWith walks the annotated methods of one type, for example to find the
-// handlers of a controller.
+// To find the annotated methods of a type, loop over its methods (the method set of *T has the
+// value-receiver and the pointer-receiver methods) and call ReflectMethod for each.
 //
-// IterateTypesWith, IterateFieldsWith and IterateMethodsWith find all targets in the program that
-// have an annotation of the given type.
+// There is no list of all annotated targets of the program: a reader is given the types it works
+// with, for example by a registration call like orm.Register[User]().
 //
 // The type argument of the read functions may be an interface. Then they return the annotations
 // that implement it:
